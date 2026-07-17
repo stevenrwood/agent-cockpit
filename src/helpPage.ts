@@ -105,13 +105,13 @@ export function renderHelp(): string {
     <ul>
       <li><b><span class="pill g">↑</span> (or <kbd>Ctrl</kbd>+<kbd>Enter</kbd>)</b> → sends exactly as
         typed, always. It never waits on autocorrect.</li>
-      <li><b><span class="pill">✦</span> (to the right of ↑)</b> → runs your draft through a fast Haiku
+      <li><b><span class="pill">↺</span> (to the right of ↑)</b> → runs your draft through a fast Haiku
         typo-fix pass and refills the box in place — typos/spacing/casing only, meaning/tone/code tokens
         preserved, and it never sends by itself. It turns
         <b style="color:#a16207">yellow</b> whenever the box has text that hasn't been through it yet, and
         goes neutral again once it has. Editing after a clean turns it yellow again.</li>
     </ul>
-    <div class="tip">Autocorrect is entirely optional — click ✦ first if you want it, or just ↑ /
+    <div class="tip">Autocorrect is entirely optional — click ↺ first if you want it, or just ↑ /
       Ctrl+Enter straight away to send as typed.</div>
     <p style="font-size:13px;color:var(--dim)"><b>Grammarly still showing up?</b> Text fields already
       carry the standard opt-out attributes, but current Grammarly builds often ignore them. Right-click
@@ -236,7 +236,7 @@ export function renderHelp(): string {
     <div class="grid">
       <div><kbd>Ctrl</kbd>+<kbd>Enter</kbd> <span>Chat: send as typed</span></div>
       <div><kbd>Ctrl</kbd>+<kbd>\`</kbd> <span>Toggle terminal</span></div>
-      <div>click ✦ <span>Chat: autocorrect draft</span></div>
+      <div>click ↺ <span>Chat: autocorrect draft</span></div>
       <div><kbd>Esc</kbd> <span>Close terminal</span></div>
       <div><kbd>Enter</kbd> <span>Chat: newline · Terminal: run</span></div>
       <div><kbd>↑</kbd>/<kbd>↓</kbd> <span>Terminal: command history</span></div>

@@ -13,7 +13,7 @@ branches back together through an isolated integration branch.
 
 The top area is a persistent **dispatcher chat** — a conversational Claude session the operator
 talks to (plan/decompose/track; it drafts briefs but does **not** spawn workers itself). The
-chat input's **↑ / Ctrl+Enter always sends as typed**; a separate **✦** button (a Haiku
+chat input's **↑ / Ctrl+Enter always sends as typed**; a separate **↺** button (a Haiku
 clean-only pass) optionally fixes typos first — the two are independent, not a gated flow. A
 **flyout terminal** (Ctrl+`) gives a manual shell in the base repo. See `README.md` for the
 full behavior of all three.
@@ -58,7 +58,7 @@ Open `http://127.0.0.1:8770`, or drive the HTTP API directly (see `README.md` fo
 table). The core loop:
 
 0. **Chat with the dispatcher** (top area) to plan; it drafts briefs to paste into Spawn. **↑ /
-   Ctrl+Enter always sends as typed**; **✦** is a separate, optional Haiku typo-fix that refills
+   Ctrl+Enter always sends as typed**; **↺** is a separate, optional Haiku typo-fix that refills
    the box in place and turns yellow when the draft hasn't been through it yet. **Ctrl+`** opens
    a manual terminal.
 1. **Spawn a session** — give a *goal* and a *repo path in OS-native form* (e.g.
@@ -133,7 +133,7 @@ Native non-Anthropic agents (a real GPT/Gemini agent, or CLI agents like aider) 
   `canUseTool` can fire), permission routing, telemetry, context meter, transcript accumulation.
 - `src/dispatcher.ts` — the persistent conversational dispatcher session (wraps a driver): custom
   role prompt, transcript, and context auto-recycle at the threshold.
-- `src/autocorrect.ts` — the one-shot Haiku clean-only pass behind the chat's ✦ button.
+- `src/autocorrect.ts` — the one-shot Haiku clean-only pass behind the chat's ↺ button.
 - `src/terminal.ts` — `Terminal` (one piped shell, cmd/bash/powershell) + `TerminalManager`
   (keyed by id: `base` or a session id) behind the base and per-session flyout terminals.
 - `src/manifest.ts` — reads/validates a repo's `.cockpit.json` as an arbitrary

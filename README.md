@@ -84,10 +84,10 @@ Enter). Sending and autocorrecting are two independent buttons, not a two-step f
 
 - **↑ / Ctrl+Enter** → sends exactly as typed, always — never blocked on or waiting for
   autocorrect.
-- **✦** (to the right of ↑) → an optional, explicit typo-fix pass (`src/autocorrect.ts`, a
+- **↺** (to the right of ↑) → an optional, explicit typo-fix pass (`src/autocorrect.ts`, a
   fast Haiku clean-only call) that refills the box in place — typos/transposition/punctuation
   only, meaning/tone/code tokens preserved; it never sends or acts on the text by itself.
-  **✦ turns yellow** whenever the box has text that hasn't been through it since it was last
+  **↺ turns yellow** whenever the box has text that hasn't been through it since it was last
   edited, and goes neutral once it has — a signal, not a gate.
 
 ## Flyout terminal

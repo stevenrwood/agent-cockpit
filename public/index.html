@@ -287,11 +287,11 @@
         </div>
         <div class="chatinput">
           <div class="rowin">
-            <textarea id="chatText" placeholder="Talk to the dispatcher…  (Ctrl+Enter or ↑ = send as typed · ✦ = auto-fix typos first)" spellcheck="false" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false"></textarea>
+            <textarea id="chatText" placeholder="Talk to the dispatcher…  (Ctrl+Enter or ↑ = send as typed · ↺ = auto-fix typos first)" spellcheck="false" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false"></textarea>
             <button class="sendbtn" id="chatSend" title="Send as typed (Ctrl+Enter)">↑</button>
-            <button class="acbtn" id="chatAutocorrect" title="Auto-fix typos in the draft" disabled>✦</button>
+            <button class="acbtn" id="chatAutocorrect" title="Auto-fix typos in the draft" disabled>↺</button>
           </div>
-          <div class="hint chatHint" id="chatHint">Ctrl+Enter or ↑ sends as typed. ✦ auto-fixes typos first — turns yellow once you've typed something new.</div>
+          <div class="hint chatHint" id="chatHint">Ctrl+Enter or ↑ sends as typed. ↺ auto-fixes typos first — turns yellow once you've typed something new.</div>
         </div>
       </section>
 
@@ -446,7 +446,7 @@
       let dirty = false; // true = current draft hasn't been autocorrected since it was last edited
       let cleaning = false;
 
-      // ✦ turns yellow whenever there's text that hasn't been through autocorrect
+      // ↺ turns yellow whenever there's text that hasn't been through autocorrect
       // yet; disabled when the box is empty or a clean is already in flight.
       function updateAcBtn() {
         const hasText = chatText.value.trim().length > 0;
@@ -459,7 +459,7 @@
         if (!text || cleaning) return;
         cleaning = true;
         updateAcBtn();
-        chatHint.textContent = '✦ cleaning up…';
+        chatHint.textContent = '↺ cleaning up…';
         try {
           const r = await post('/api/chat/autocorrect', { text }).then((x) => x.json());
           if (r && typeof r.cleaned === 'string') {
@@ -467,9 +467,9 @@
             chatText.setSelectionRange(r.cleaned.length, r.cleaned.length);
           }
           dirty = false;
-          chatHint.textContent = '✦ cleaned — Ctrl+Enter or ↑ to send.';
+          chatHint.textContent = '↺ cleaned — Ctrl+Enter or ↑ to send.';
         } catch {
-          chatHint.textContent = '✦ autocorrect failed — Ctrl+Enter or ↑ still sends as typed.';
+          chatHint.textContent = '↺ autocorrect failed — Ctrl+Enter or ↑ still sends as typed.';
         } finally {
           cleaning = false;
           updateAcBtn();
@@ -478,14 +478,14 @@
       }
 
       // Send is always "as typed" — Ctrl+Enter and ↑ both just send, whether or
-      // not ✦ has run. Autocorrect is a separate, explicit, opt-in step.
+      // not ↺ has run. Autocorrect is a separate, explicit, opt-in step.
       function doSend() {
         const text = chatText.value.trim();
         if (!text) return;
         post('/api/chat/message', { text });
         chatText.value = '';
         dirty = false;
-        chatHint.textContent = 'Ctrl+Enter or ↑ sends as typed. ✦ auto-fixes typos first — turns yellow once you’ve typed something new.';
+        chatHint.textContent = 'Ctrl+Enter or ↑ sends as typed. ↺ auto-fixes typos first — turns yellow once you’ve typed something new.';
         updateAcBtn();
       }
 
