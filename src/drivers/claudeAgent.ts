@@ -272,7 +272,8 @@ export class ClaudeAgentDriver implements SessionDriver {
         case 'assistant': {
           const text = extractText(msg.message?.content);
           if (text) this.log({ role: 'assistant', ts: Date.now(), text });
-          for (const t of extractToolUses(msg.message?.content)) {
+          const toolUses = extractToolUses(msg.message?.content);
+          for (const t of toolUses) {
             this.log({ role: 'tool', ts: Date.now(), tool: t.tool, toolInput: t.input });
           }
           const usage = msg.message?.usage;
@@ -287,9 +288,15 @@ export class ClaudeAgentDriver implements SessionDriver {
               (usage.cache_creation_input_tokens ?? 0)
             : this.state.contextUsed;
           if (usage?.output_tokens) this.cumOutput += usage.output_tokens;
+          // Card preview line: real narration wins; otherwise show what tool is
+          // running right now, updated on every call. A long tool-only stretch
+          // (build, grep sweep, ...) then visibly CHANGES call to call instead of
+          // sitting on a static "waiting for output" placeholder — the point is
+          // telling "busy" apart from "actually stuck" at a glance, live.
+          const activity = text || (toolUses.length ? toolUses.map((t) => summarizeTool(t.tool, t.input)).join('  ·  ') : undefined);
           this.set({
             status: 'running',
-            lastText: text || this.state.lastText,
+            lastText: activity || this.state.lastText,
             contextUsed,
             inputTokens: usage?.input_tokens ?? this.state.inputTokens,
             outputTokens: this.cumOutput || this.state.outputTokens,
@@ -343,6 +350,46 @@ function extractToolUses(content: unknown): Array<{ tool: string; input: Record<
   return content
     .filter((b: any) => b?.type === 'tool_use' && typeof b.name === 'string')
     .map((b: any) => ({ tool: b.name as string, input: (b.input ?? {}) as Record<string, unknown> }));
+}
+
+// A short, human-readable line for one tool call — what the card's "latest
+// output" preview shows while the agent is mid-tool-use with no narration.
+function truncate(v: unknown, max: number): string {
+  const str = String(v ?? '');
+  return str.length > max ? str.slice(0, max - 1) + '…' : str;
+}
+function shortPath(p: unknown): string {
+  const str = String(p ?? '');
+  const parts = str.split(/[\\/]/).filter(Boolean);
+  return parts.length > 2 ? '…/' + parts.slice(-2).join('/') : str;
+}
+function summarizeTool(tool: string, input: Record<string, unknown>): string {
+  switch (tool) {
+    case 'Bash':
+      return `⚙ ${truncate(input.description || input.command, 70)}`;
+    case 'Read':
+      return `📖 ${shortPath(input.file_path)}`;
+    case 'Edit':
+    case 'MultiEdit':
+    case 'Write':
+      return `✎ ${shortPath(input.file_path)}`;
+    case 'NotebookEdit':
+      return `✎ ${shortPath(input.notebook_path)}`;
+    case 'Grep':
+      return `🔍 "${truncate(input.pattern, 40)}"${input.path ? ' in ' + shortPath(input.path) : ''}`;
+    case 'Glob':
+      return `🔍 ${truncate(input.pattern, 60)}`;
+    case 'WebFetch':
+      return `🌐 ${truncate(input.url, 70)}`;
+    case 'WebSearch':
+      return `🌐 "${truncate(input.query, 60)}"`;
+    case 'Task':
+      return `🤖 ${truncate(input.description || 'subagent task', 70)}`;
+    case 'TodoWrite':
+      return '☑ updating task list';
+    default:
+      return `⚙ ${tool}`;
+  }
 }
 
 function extractText(content: unknown): string {
