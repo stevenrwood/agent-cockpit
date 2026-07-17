@@ -624,7 +624,6 @@
       const chatEv = new EventSource('/api/chat/events');
       chatEv.onmessage = (m) => { try { renderChat(JSON.parse(m.data)); } catch {} };
       chatEv.onerror = () => {};
-      setPhase('fresh');
 
       /* ================= FLYOUT TERMINAL ================= */
       const termPanel = document.getElementById('termPanel');
