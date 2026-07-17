@@ -35,6 +35,30 @@ function isAuthed(req: http.IncomingMessage, url: URL): boolean {
   return url.searchParams.get('token') === TOKEN;
 }
 
+// Full-page routes reached by a plain browser navigation (an <a href>, not a
+// fetch()/EventSource call) — Help, History, and a History detail page. A
+// stale/wrong token here can't self-heal the way fetch() does (the patched
+// window.fetch in index.html clears localStorage + reloads on a 401; a raw
+// navigation has no such handler and would otherwise just show bare JSON).
+function isPageRoute(pathname: string, parts: string[]): boolean {
+  return pathname === '/help' || pathname === '/help.html' || pathname === '/history' || (parts[0] === 'history' && !!parts[1]);
+}
+
+// Auto-recovery landing for a page-route hit with a stale/missing token: clear
+// it and bounce to `/`, where the SPA prompts fresh — same effect as the
+// fetch() 401 handler, just reachable from a plain link click.
+function sendStaleTokenPage(res: http.ServerResponse) {
+  res.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.end(`<!doctype html><html><head><meta charset="utf-8"><title>Re-authenticating…</title></head>
+<body style="font:14px -apple-system,'Segoe UI',system-ui,sans-serif;padding:40px;color:#1f2328">
+  <p>Your saved token is out of date — clearing it and sending you back to re-enter it…</p>
+  <script>
+    try { localStorage.removeItem('cockpit.token'); } catch (e) {}
+    location.href = '/';
+  </script>
+</body></html>`);
+}
+
 const manager = new SessionManager();
 
 // The dispatcher chat + a shared base-repo terminal. Both are singletons that
@@ -103,7 +127,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     // --- everything past here talks to real sessions/data: require the token ---
-    if (!isAuthed(req, url)) return send(res, 401, { error: 'unauthorized' });
+    if (!isAuthed(req, url)) {
+      if (method === 'GET' && isPageRoute(url.pathname, parts)) return sendStaleTokenPage(res);
+      return send(res, 401, { error: 'unauthorized' });
+    }
 
     // --- help / manual page ---
     if (method === 'GET' && (url.pathname === '/help' || url.pathname === '/help.html')) {
