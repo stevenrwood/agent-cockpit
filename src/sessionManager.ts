@@ -38,6 +38,24 @@ const WORKER_DIRECTIVE =
   '- Any spec, design doc, plan, or notes you produce must be written INTO the repository (e.g. a docs/ folder), ' +
   'never into a temp/scratch directory.';
 
+// First port offered for a session's own -testserver instance; kept clear of
+// ioSender's own default (8760) and the cockpit's own port (8770).
+const TESTSERVER_PORT_BASE = 8761;
+
+// One line telling THIS worker its pre-assigned, collision-free port for
+// ioSender's UI test server, since another sibling worker may be building and
+// launching ioSender with -testserver at the same time in its own worktree —
+// the bare flag defaults to 8760 and would collide.
+function testserverDirective(port: number): string {
+  return (
+    '\n- If this task involves building/launching ioSender with the UI test server, ' +
+    `use an EXPLICIT port so you never collide with a sibling cockpit session doing the same: \`-testserver=${port}\` ` +
+    '(or `IOSENDER_TESTSERVER=' +
+    port +
+    '`), never the bare `-testserver` flag (it defaults to 8760, shared by every session).'
+  );
+}
+
 // Auto-nudge sent once when a session stops with a dirty worktree.
 const COMMIT_NUDGE =
   'You stopped with uncommitted changes in this worktree. Commit ALL your work to the current branch now ' +
@@ -159,7 +177,7 @@ export class SessionManager {
       model: input.model,
       baseURL: input.baseURL,
       apiKey: input.apiKey,
-      systemPromptAppend: WORKER_DIRECTIVE,
+      systemPromptAppend: WORKER_DIRECTIVE + testserverDirective(TESTSERVER_PORT_BASE + this.counter),
       permissionMode: input.permissionMode,
       permissionPolicy: input.permissionPolicy,
     });
