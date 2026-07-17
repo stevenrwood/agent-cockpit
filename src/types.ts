@@ -126,4 +126,5 @@ export interface SessionSnapshot extends DriverState {
   merge?: MergeStatus;
   uncommitted?: boolean; // true once a turn finished with a dirty worktree (must commit all work)
   manifest?: RepoManifest; // the repo's own {label: command} actions, if it defines any
+  activity: ChatEntry[]; // bounded tail of the transcript (tool calls + narration) for the card's scrolling log
 }

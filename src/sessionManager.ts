@@ -85,6 +85,10 @@ const WORKER_DIRECTIVE =
 // ioSender's own default (8760) and the cockpit's own port (8770).
 const TESTSERVER_PORT_BASE = 8761;
 
+// How many recent transcript entries (tool calls + narration) ride along in
+// every snapshot for the card's scrolling activity log.
+const ACTIVITY_TAIL = 25;
+
 // One line telling THIS worker its pre-assigned, collision-free port for
 // ioSender's UI test server, since another sibling worker may be building and
 // launching ioSender with -testserver at the same time in its own worktree —
@@ -291,6 +295,10 @@ export class SessionManager {
   }
 
   private snapshotOf(s: Session): SessionSnapshot {
+    // Bounded tail, not the full transcript: this rides along on every SSE
+    // snapshot (frequent), and the card only needs a recent scrolling log, not
+    // a full history — that's what Results/History are for.
+    const transcript = s.driver.getTranscript();
     return {
       id: s.id,
       goal: s.goal,
@@ -303,6 +311,7 @@ export class SessionManager {
       merge: s.merge,
       uncommitted: s.uncommitted,
       manifest: s.manifest,
+      activity: transcript.slice(-ACTIVITY_TAIL),
       ...s.driver.getState(),
     };
   }

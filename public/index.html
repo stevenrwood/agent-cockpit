@@ -193,9 +193,13 @@
       .ctx > i.high { background: var(--flash); }
       .preview { background: var(--panel2); border-radius: 6px; padding: 10px 12px;
         color: var(--text); font-size: 13px; line-height: 1.5;
-        min-height: 220px; max-height: 60vh; overflow: auto; white-space: pre-wrap;
+        min-height: 220px; max-height: 60vh; overflow: auto;
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
       .preview .plabel { color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 6px; }
+      .preview .act { white-space: pre-wrap; word-break: break-word; padding: 2px 0; }
+      .preview .act.tool { color: var(--dim); }
+      .preview .act.user { color: var(--accent); font-weight: 600; }
+      .preview .act.sys { color: var(--warn); font-style: italic; }
       .perm { background: #fff8f7; border: 1px solid var(--flash); border-radius: 8px; padding: 10px;
         display: flex; flex-direction: column; gap: 8px; }
       .perm .tool { color: var(--flash); font-weight: 700; }
@@ -337,6 +341,7 @@
       const count = document.getElementById('count');
       const expandedGoals = new Set(); // survive the full re-render on each SSE tick
       const draftMsgs = new Map(); // per-session in-progress follow-up text - same problem, same fix
+      const activityScrolledUp = new Set(); // session ids the operator scrolled away from the bottom of
 
       function esc(s) { return String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
       function post(path, body) {
@@ -758,6 +763,17 @@
         for (const s of sessions) {
           const el = document.getElementById('card-' + s.id);
           if (!el) continue;
+          // Activity log: follow the bottom (new tool calls/narration keep arriving
+          // live) unless the operator scrolled up to read earlier lines — a full
+          // rebuild every tick would otherwise yank them back down mid-read.
+          const actEl = document.getElementById('act-' + s.id);
+          if (actEl) {
+            if (!activityScrolledUp.has(s.id)) actEl.scrollTop = actEl.scrollHeight;
+            actEl.addEventListener('scroll', () => {
+              const nearBottom = actEl.scrollHeight - actEl.scrollTop - actEl.clientHeight < 40;
+              if (nearBottom) activityScrolledUp.delete(s.id); else activityScrolledUp.add(s.id);
+            });
+          }
           el.querySelector('[data-policy]')?.addEventListener('change', (e) =>
             post(`/api/sessions/${s.id}/policy`, { policy: e.target.value }));
           el.querySelector('[data-goal]')?.addEventListener('click', (e) => {
@@ -816,6 +832,21 @@
         }
       }
 
+      // One line of a worker card's scrolling activity log — tool calls +
+      // narration, same shape as the dispatcher chat's entries but rendered as
+      // plain log lines (not chat bubbles), matching the "output log" the card
+      // is meant to read as.
+      function activityLine(e) {
+        if (e.role === 'user') return `<div class="act user">▸ ${esc(e.text)}</div>`;
+        if (e.role === 'assistant') return `<div class="act asst">${esc(e.text || '')}</div>`;
+        if (e.role === 'system') return `<div class="act sys">${esc(e.text)}</div>`;
+        if (e.role === 'tool') {
+          const inp = e.toolInput ? ' ' + esc(compactInput(e.toolInput)) : '';
+          return `<div class="act tool">⚙ ${esc(e.tool)}${inp}</div>`;
+        }
+        return '';
+      }
+
       function cardHtml(s) {
         const flash = s.status === 'awaiting-input' ? ' flash' : '';
         const ctxPct = s.contextWindow && s.contextUsed ? Math.min(100, Math.round((s.contextUsed / s.contextWindow) * 100)) : 0;
@@ -856,7 +887,11 @@
           ${perm}
           ${s.uncommitted ? `<div class="uncommitted">⚠ Finished with uncommitted work — the agent must commit all changes to its branch.</div>` : ''}
           ${mergeHtml(s)}
-          <div class="preview"><div class="plabel">latest output</div>${s.lastText ? esc(s.lastText) : '(waiting for output…)'}</div>
+          <div class="preview" id="act-${s.id}"><div class="plabel">activity</div>${
+            s.activity && s.activity.length
+              ? s.activity.map(activityLine).join('')
+              : '<div class="act sys">(no activity yet)</div>'
+          }</div>
           <div class="actions">
             <input data-msg id="msg-${s.id}" placeholder="send a follow-up message…" style="flex:1" value="${esc(draftMsgs.get(s.id) || '')}" />
             <button data-send>Send</button>
