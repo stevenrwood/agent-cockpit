@@ -775,6 +775,10 @@
 
       /* ================= SESSION CARDS ================= */
       function render(sessions) {
+        // Idle sessions (turn complete, nothing needs attention) sink to the end
+        // so active/new sessions stay visible up top; stable sort keeps everything
+        // else in its existing order.
+        sessions = [...sessions].sort((a, b) => (a.status === 'idle') - (b.status === 'idle'));
         count.textContent = sessions.length + ' session' + (sessions.length === 1 ? '' : 's');
         empty.style.display = sessions.length ? 'none' : 'block';
         grid.innerHTML = sessions.map(cardHtml).join('');
