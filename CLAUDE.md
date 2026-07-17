@@ -36,12 +36,14 @@ npm install
 npm start            # → http://127.0.0.1:8770   (set COCKPIT_PORT to change)
 ```
 
-That's it — there is no build, no database, no external service. It binds to `127.0.0.1` only
-and has **no authentication** (single local operator by design — do not expose it to a network).
+That's it — there is no build, no database, no external service. It binds to `127.0.0.1` only.
+Every `/api/*` route (and `/help`) requires a **shared-secret token** — `COCKPIT_TOKEN` if set,
+else one is generated and printed to the console each run. The UI prompts for it once and
+remembers it in `localStorage`; see "Auth" in README.md for the mechanics.
 
 To check on it from your phone, `.\cockpit.ps1 -Tailscale` binds to this PC's Tailscale IP
-instead (needs a one-time firewall rule scoped to the Tailscale adapter — see README.md). Never
-bind to a real LAN/public interface: there is still no login.
+instead (needs a one-time firewall rule scoped to the Tailscale adapter — see README.md). The
+token above is what makes that safe to do; still never bind to a real LAN/public interface.
 
 To verify it's up without a browser:
 
@@ -113,7 +115,8 @@ Native non-Anthropic agents (a real GPT/Gemini agent, or CLI agents like aider) 
 - `src/git.ts` — non-throwing git helpers (ahead/behind, trial-merge conflict preflight,
   merge/ff/abort, worktree discovery).
 - `src/server.ts` — `node:http` server: static UI + REST + SSE (`/api/events`, `/api/chat/*`,
-  `/api/terminal/*`) + shutdown/signals. SSE writes are non-throwing (a disconnect can't crash it).
+  `/api/terminal/*`) + shutdown/signals + the token gate (`isAuthed`). SSE writes are
+  non-throwing (a disconnect can't crash it).
 - `public/index.html` — the single-file vanilla-JS UI (dispatcher chat, cards, flyout terminal,
   flash, meters, merge controls).
 
@@ -135,6 +138,10 @@ shell untouched — it already renders any `DriverState`.
   fast-forward (main must be clean and on base).
 - **Windows file locks** — a worktree open in an editor may resist deletion on shutdown; the git
   worktree is unregistered regardless, and the empty dir clears once the editor releases it.
+- **Adding a new client-side route/EventSource call** — must go through `withToken(url)` (for
+  `EventSource`/anchor `href`s) or rely on the patched `window.fetch` (already adds the header
+  for any relative `/...` URL, so plain `fetch('/api/...')` needs nothing extra). A raw
+  `<a href="/api/...">` or `new EventSource('/api/...')` without `withToken(...)` will 401.
 - **Auth** — if sessions immediately error, the machine likely isn't logged into Claude Code.
 
 ## Self-verify a change

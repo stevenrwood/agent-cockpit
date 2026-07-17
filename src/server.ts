@@ -1,4 +1,5 @@
 import http from 'node:http';
+import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +18,21 @@ const PORT = Number(process.env.COCKPIT_PORT ?? 8770);
 // Do not set this to expose the cockpit to an untrusted network: there is still
 // no login, and anyone who can reach the port can drive real agent sessions.
 const HOST = process.env.COCKPIT_HOST ?? '127.0.0.1';
+
+// Shared-secret token gating every /api/* route (and /help). The document
+// itself (GET / and static assets under /public) stays open so the page can
+// load and prompt the operator for the token — it has no data on it. Set
+// COCKPIT_TOKEN yourself, or one is generated and printed here each run.
+const TOKEN = process.env.COCKPIT_TOKEN ?? crypto.randomBytes(24).toString('base64url');
+if (!process.env.COCKPIT_TOKEN) {
+  console.log(`\nNo COCKPIT_TOKEN set — generated one for this run:\n\n  ${TOKEN}\n`);
+}
+function isAuthed(req: http.IncomingMessage, url: URL): boolean {
+  const header = req.headers.authorization;
+  if (header && header === `Bearer ${TOKEN}`) return true;
+  return url.searchParams.get('token') === TOKEN;
+}
+
 const manager = new SessionManager();
 
 // The dispatcher chat + a shared base-repo terminal. Both are singletons that
@@ -76,13 +92,16 @@ const server = http.createServer(async (req, res) => {
   const method = req.method ?? 'GET';
 
   try {
-    // --- static UI ---
+    // --- static UI (unauthenticated: just the shell, no data) ---
     if (method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
       const html = readFileSync(path.resolve(here, '..', 'public', 'index.html'));
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(html);
       return;
     }
+
+    // --- everything past here talks to real sessions/data: require the token ---
+    if (!isAuthed(req, url)) return send(res, 401, { error: 'unauthorized' });
 
     // --- help / manual page ---
     if (method === 'GET' && (url.pathname === '/help' || url.pathname === '/help.html')) {
