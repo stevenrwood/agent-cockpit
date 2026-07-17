@@ -336,6 +336,7 @@
       const empty = document.getElementById('empty');
       const count = document.getElementById('count');
       const expandedGoals = new Set(); // survive the full re-render on each SSE tick
+      const draftMsgs = new Map(); // per-session in-progress follow-up text - same problem, same fix
 
       function esc(s) { return String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
       function post(path, body) {
@@ -744,7 +745,17 @@
         sessions = [...sessions].sort((a, b) => (a.status === 'idle') - (b.status === 'idle'));
         count.textContent = sessions.length + ' session' + (sessions.length === 1 ? '' : 's');
         empty.style.display = sessions.length ? 'none' : 'block';
+        // The full innerHTML rebuild below destroys every DOM node, including whichever
+        // input the operator is mid-typing into — save focus + cursor position and restore
+        // it after, or a live SSE tick (very frequent while a session is running) blows away
+        // in-progress typing in the follow-up field on every keystroke.
+        const active = document.activeElement;
+        const focused = active?.matches('[data-msg]') ? { id: active.id, start: active.selectionStart, end: active.selectionEnd } : null;
         grid.innerHTML = sessions.map(cardHtml).join('');
+        if (focused) {
+          const el = document.getElementById(focused.id);
+          if (el) { el.focus(); el.setSelectionRange(focused.start, focused.end); }
+        }
         for (const s of sessions) {
           const el = document.getElementById('card-' + s.id);
           if (!el) continue;
@@ -773,9 +784,18 @@
             }));
           el.querySelector('[data-remove]')?.addEventListener('click', () =>
             fetch(`/api/sessions/${s.id}`, { method: 'DELETE' }));
-          el.querySelector('[data-send]')?.addEventListener('click', () => {
+          el.querySelector('[data-msg]')?.addEventListener('input', (e) => draftMsgs.set(s.id, e.target.value));
+          const sendMsg = () => {
             const inp = el.querySelector('[data-msg]');
-            if (inp && inp.value.trim()) { post(`/api/sessions/${s.id}/message`, { text: inp.value }); inp.value = ''; }
+            if (inp && inp.value.trim()) {
+              post(`/api/sessions/${s.id}/message`, { text: inp.value });
+              inp.value = '';
+              draftMsgs.delete(s.id);
+            }
+          };
+          el.querySelector('[data-send]')?.addEventListener('click', sendMsg);
+          el.querySelector('[data-msg]')?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') sendMsg();
           });
           el.querySelector('[data-refresh-merge]')?.addEventListener('click', () =>
             post(`/api/sessions/${s.id}/refresh-merge`, {}));
@@ -839,7 +859,7 @@
           ${mergeHtml(s)}
           <div class="preview"><div class="plabel">latest output</div>${s.lastText ? esc(s.lastText) : '(waiting for output…)'}</div>
           <div class="actions">
-            <input data-msg placeholder="send a follow-up message…" style="flex:1" />
+            <input data-msg id="msg-${s.id}" placeholder="send a follow-up message…" style="flex:1" value="${esc(draftMsgs.get(s.id) || '')}" />
             <button data-send>Send</button>
             ${manifestButtons(s)}
             <button class="ghost" data-term title="Open a terminal in this session's worktree">▸_ Term</button>
