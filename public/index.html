@@ -94,8 +94,12 @@
       .sendbtn { font-size: 18px; padding: 0 16px; height: 44px; min-width: 56px; border-radius: 8px;
         background: var(--claude); color: #fff; border: none; font-weight: 700; }
       .sendbtn:hover { background: var(--claude-d); filter: none; }
-      .sendbtn.cleaned { background: var(--ok); color: #fff; border: none; } /* green = ready to send */
-      .sendbtn.cleaned:hover { filter: brightness(0.95); background: var(--ok); }
+      .acbtn { font-size: 15px; padding: 0 14px; height: 44px; min-width: 44px; border-radius: 8px;
+        background: var(--panel2); color: var(--dim); border: 1px solid var(--border); font-weight: 700; }
+      .acbtn:hover { filter: brightness(0.96); }
+      .acbtn.dirty { background: #eab308; color: #3a2e00; border: none; } /* yellow = not yet autocorrected */
+      .acbtn.dirty:hover { background: #d4a017; filter: none; }
+      .acbtn:disabled { opacity: .5; cursor: not-allowed; }
       .chatinput .chatHint { min-height: 16px; }
       .chatempty { color: var(--dim); text-align: center; padding: 24px; }
       /* inline "proposed session" card rendered from a dispatcher ```spawn block */
@@ -283,10 +287,11 @@
         </div>
         <div class="chatinput">
           <div class="rowin">
-            <textarea id="chatText" placeholder="Talk to the dispatcher…  (Ctrl+Enter = clean-then-send · double-click ↑ = send as-is)" spellcheck="false" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false"></textarea>
-            <button class="sendbtn" id="chatSend" title="Click: clean up typos ✦  ·  Double-click: send as-is">✦↑</button>
+            <textarea id="chatText" placeholder="Talk to the dispatcher…  (Ctrl+Enter or ↑ = send as typed · ✦ = auto-fix typos first)" spellcheck="false" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false"></textarea>
+            <button class="sendbtn" id="chatSend" title="Send as typed (Ctrl+Enter)">↑</button>
+            <button class="acbtn" id="chatAutocorrect" title="Auto-fix typos in the draft" disabled>✦</button>
           </div>
-          <div class="hint chatHint" id="chatHint">Click ↑ to auto-fix typos first (then ↑ again to send). Double-click ↑ to send as typed.</div>
+          <div class="hint chatHint" id="chatHint">Ctrl+Enter or ↑ sends as typed. ✦ auto-fixes typos first — turns yellow once you've typed something new.</div>
         </div>
       </section>
 
@@ -435,31 +440,25 @@
       const chatlog = document.getElementById('chatlog');
       const chatText = document.getElementById('chatText');
       const chatSend = document.getElementById('chatSend');
+      const chatAutocorrect = document.getElementById('chatAutocorrect');
       const chatHint = document.getElementById('chatHint');
       const chatStatus = document.getElementById('chatStatus');
-      let chatPhase = 'fresh'; // 'fresh' = needs cleaning · 'cleaned' = ready to send
+      let dirty = false; // true = current draft hasn't been autocorrected since it was last edited
       let cleaning = false;
 
-      function setPhase(p) {
-        chatPhase = p;
-        if (p === 'cleaned') {
-          chatSend.textContent = '↑';
-          chatSend.classList.add('cleaned');
-          chatSend.title = 'Click: send ↑  ·  (edit to re-clean, double-click to send as-is)';
-          chatHint.textContent = '✦ cleaned — press ↑ to send. Edit to re-clean; double-click ↑ to send as-is.';
-        } else {
-          chatSend.textContent = '✦↑';
-          chatSend.classList.remove('cleaned');
-          chatSend.title = 'Click: clean up typos ✦  ·  Double-click: send as-is';
-          chatHint.textContent = 'Click ↑ to auto-fix typos first (then ↑ again to send). Double-click ↑ to send as typed.';
-        }
+      // ✦ turns yellow whenever there's text that hasn't been through autocorrect
+      // yet; disabled when the box is empty or a clean is already in flight.
+      function updateAcBtn() {
+        const hasText = chatText.value.trim().length > 0;
+        chatAutocorrect.classList.toggle('dirty', dirty && hasText);
+        chatAutocorrect.disabled = !hasText || cleaning;
       }
 
       async function doClean() {
         const text = chatText.value.trim();
         if (!text || cleaning) return;
         cleaning = true;
-        chatSend.disabled = true;
+        updateAcBtn();
         chatHint.textContent = '✦ cleaning up…';
         try {
           const r = await post('/api/chat/autocorrect', { text }).then((x) => x.json());
@@ -467,39 +466,34 @@
             chatText.value = r.cleaned;
             chatText.setSelectionRange(r.cleaned.length, r.cleaned.length);
           }
-          setPhase('cleaned');
-        } catch { setPhase('cleaned'); }
-        finally { cleaning = false; chatSend.disabled = false; chatText.focus(); }
+          dirty = false;
+          chatHint.textContent = '✦ cleaned — Ctrl+Enter or ↑ to send.';
+        } catch {
+          chatHint.textContent = '✦ autocorrect failed — Ctrl+Enter or ↑ still sends as typed.';
+        } finally {
+          cleaning = false;
+          updateAcBtn();
+          chatText.focus();
+        }
       }
 
+      // Send is always "as typed" — Ctrl+Enter and ↑ both just send, whether or
+      // not ✦ has run. Autocorrect is a separate, explicit, opt-in step.
       function doSend() {
         const text = chatText.value.trim();
         if (!text) return;
         post('/api/chat/message', { text });
         chatText.value = '';
-        setPhase('fresh');
+        dirty = false;
+        chatHint.textContent = 'Ctrl+Enter or ↑ sends as typed. ✦ auto-fixes typos first — turns yellow once you’ve typed something new.';
+        updateAcBtn();
       }
 
-      function onSinglePress() {
-        if (chatPhase === 'fresh') doClean();
-        else doSend();
-      }
-
-      // Distinguish single vs double click on the send button.
-      let clickTimer = null;
-      chatSend.addEventListener('click', () => {
-        if (clickTimer) return; // the dblclick handler will fire
-        clickTimer = setTimeout(() => { clickTimer = null; onSinglePress(); }, 220);
-      });
-      chatSend.addEventListener('dblclick', () => {
-        if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; }
-        doSend(); // send as-is, skip cleaning
-      });
-      // Editing after a clean reverts to 'fresh' so a single ↑ cleans the edit again
-      // (double-click still sends as-is). Plain Enter inserts a newline; Ctrl+Enter = single-press.
-      chatText.addEventListener('input', () => { if (chatPhase === 'cleaned') setPhase('fresh'); });
+      chatSend.addEventListener('click', doSend);
+      chatAutocorrect.addEventListener('click', doClean);
+      chatText.addEventListener('input', () => { dirty = true; updateAcBtn(); });
       chatText.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); onSinglePress(); }
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doSend(); }
       });
       document.getElementById('chatReset').addEventListener('click', () => {
         if (confirm('Recycle the dispatcher context? The transcript stays; the model starts fresh.')) post('/api/chat/reset', {});

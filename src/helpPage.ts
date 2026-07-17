@@ -100,19 +100,19 @@ export function renderHelp(): string {
   </section>
 
   <section id="submit">
-    <h2>The two-stage autocorrect submit</h2>
-    <p>The chat box is multiline — <kbd>Enter</kbd> makes a newline; it never sends on plain Enter.
-      Sending is typo-forgiving (a fast Haiku pass fixes your jumble first):</p>
-    <ol>
-      <li><b>Single <span class="pill">✦↑</span> (or <kbd>Ctrl</kbd>+<kbd>Enter</kbd>)</b> → cleans your
-        draft in place and refills the box. Typos/spacing/casing only — meaning, tone, and code tokens are
-        preserved; it never answers your message. Nothing is sent yet.</li>
-      <li><b><span class="pill g">↑</span> again</b> → sends the cleaned text. The arrow turns
-        <b style="color:var(--ok)">green</b> when the draft is ready to send.</li>
-      <li><b>Double-click the arrow</b> → send exactly as typed, skipping the cleanup.</li>
-    </ol>
-    <div class="tip">Edit after a clean and the arrow goes back to orange <span class="pill">✦↑</span> —
-      a single click re-cleans your edit; double-click still sends as-is.</div>
+    <h2>Send and autocorrect are separate buttons</h2>
+    <p>The chat box is multiline — <kbd>Enter</kbd> makes a newline; it never sends on plain Enter.</p>
+    <ul>
+      <li><b><span class="pill g">↑</span> (or <kbd>Ctrl</kbd>+<kbd>Enter</kbd>)</b> → sends exactly as
+        typed, always. It never waits on autocorrect.</li>
+      <li><b><span class="pill">✦</span> (to the right of ↑)</b> → runs your draft through a fast Haiku
+        typo-fix pass and refills the box in place — typos/spacing/casing only, meaning/tone/code tokens
+        preserved, and it never sends by itself. It turns
+        <b style="color:#a16207">yellow</b> whenever the box has text that hasn't been through it yet, and
+        goes neutral again once it has. Editing after a clean turns it yellow again.</li>
+    </ul>
+    <div class="tip">Autocorrect is entirely optional — click ✦ first if you want it, or just ↑ /
+      Ctrl+Enter straight away to send as typed.</div>
     <p style="font-size:13px;color:var(--dim)"><b>Grammarly still showing up?</b> Text fields already
       carry the standard opt-out attributes, but current Grammarly builds often ignore them. Right-click
       the Grammarly icon inside the field → <b>"Ignore this site"</b> — sticks across restarts.</p>
@@ -234,9 +234,9 @@ export function renderHelp(): string {
   <section id="keys">
     <h2>Keyboard shortcuts</h2>
     <div class="grid">
-      <div><kbd>Ctrl</kbd>+<kbd>Enter</kbd> <span>Chat: clean (then send)</span></div>
+      <div><kbd>Ctrl</kbd>+<kbd>Enter</kbd> <span>Chat: send as typed</span></div>
       <div><kbd>Ctrl</kbd>+<kbd>\`</kbd> <span>Toggle terminal</span></div>
-      <div>double-click ↑ <span>Chat: send as-is</span></div>
+      <div>click ✦ <span>Chat: autocorrect draft</span></div>
       <div><kbd>Esc</kbd> <span>Close terminal</span></div>
       <div><kbd>Enter</kbd> <span>Chat: newline · Terminal: run</span></div>
       <div><kbd>↑</kbd>/<kbd>↓</kbd> <span>Terminal: command history</span></div>

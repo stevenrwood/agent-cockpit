@@ -77,18 +77,18 @@ cards (status, turns, tokens, cost, model, context meter).
 - Runs with **bypass** permissions so the chat never stalls on a flash; it can Read/Grep
   the base repo to answer questions.
 
-### Two-stage autocorrect submit
+### Send and autocorrect are separate
 
 The chat input is a multiline box; **Enter inserts a newline** (it never submits on plain
-Enter). Submitting is a two-step, typo-forgiving flow (`src/autocorrect.ts`, a fast Haiku
-clean-only pass):
+Enter). Sending and autocorrecting are two independent buttons, not a two-step flow:
 
-- **Single ↑ / Ctrl+Enter** → runs your draft through the autocorrect and **refills the box**
-  with the cleaned text (typos/transposition/punctuation only — meaning, tone, and code
-  tokens preserved; it never answers or acts on the text). Nothing is sent yet.
-- **↑ again** → sends the cleaned text to the dispatcher. Editing after a clean reverts to
-  "fresh" so a single ↑ re-cleans; the **↑ turns green** when the draft is ready to send.
-- **Double-click ↑** → send as typed, skipping the autocorrect.
+- **↑ / Ctrl+Enter** → sends exactly as typed, always — never blocked on or waiting for
+  autocorrect.
+- **✦** (to the right of ↑) → an optional, explicit typo-fix pass (`src/autocorrect.ts`, a
+  fast Haiku clean-only call) that refills the box in place — typos/transposition/punctuation
+  only, meaning/tone/code tokens preserved; it never sends or acts on the text by itself.
+  **✦ turns yellow** whenever the box has text that hasn't been through it since it was last
+  edited, and goes neutral once it has — a signal, not a gate.
 
 ## Flyout terminal
 
