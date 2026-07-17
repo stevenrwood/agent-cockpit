@@ -22,6 +22,11 @@ const WORKTREES_DIR = path.resolve(here, '..', 'worktrees');
 // live sessions on boot — same real worktree, same real git branch, two
 // independent drivers both believing they own it. Confirmed the hard way.
 const STATE_FILE = path.join(WORKTREES_DIR, `_state.${process.env.COCKPIT_PORT ?? 8770}.json`);
+// Pre-port-scoping legacy path. restore() falls back to this once if the scoped
+// file doesn't exist yet, so upgrading to the scoped scheme doesn't silently
+// strand whatever a prior unscoped run had already persisted (found the hard
+// way: a real live session's record was orphaned by this exact transition).
+const LEGACY_STATE_FILE = path.join(WORKTREES_DIR, '_state.json');
 
 interface Session {
   id: string;
@@ -160,7 +165,11 @@ export class SessionManager {
     try {
       data = JSON.parse(readFileSync(STATE_FILE, 'utf8'));
     } catch {
-      return; // no prior state — normal on a fresh checkout or after a clean teardown
+      try {
+        data = JSON.parse(readFileSync(LEGACY_STATE_FILE, 'utf8'));
+      } catch {
+        return; // no prior state at all — normal on a fresh checkout or after a clean teardown
+      }
     }
     this.counter = Math.max(this.counter, data.counter ?? 0);
     for (const p of data.sessions ?? []) {
