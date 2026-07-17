@@ -17,7 +17,11 @@ const WORKTREES_DIR = path.resolve(here, '..', 'worktrees');
 // the whole directory, which correctly wipes this too — "cleanly shut down"
 // means nothing left to resume. A crash/force-kill never reaches teardown, so
 // the file survives and the next boot restores from it.
-const STATE_FILE = path.join(WORKTREES_DIR, '_state.json');
+// Scoped by COCKPIT_PORT: without this, a second cockpit instance on a different
+// port (e.g. a throwaway test run) silently reattaches to the FIRST instance's
+// live sessions on boot — same real worktree, same real git branch, two
+// independent drivers both believing they own it. Confirmed the hard way.
+const STATE_FILE = path.join(WORKTREES_DIR, `_state.${process.env.COCKPIT_PORT ?? 8770}.json`);
 
 interface Session {
   id: string;
@@ -434,10 +438,14 @@ export class SessionManager {
       // Preflight/counts are vs the integration branch once it exists (so
       // sequencing shows through); until then, vs the base.
       const target = intPath ? intBranch : s.baseBranch;
-      const [{ ahead, behind }, dirty, preview] = await Promise.all([
+      const [{ ahead, behind }, dirty, preview, promotable] = await Promise.all([
         g.aheadBehind(s.repo, target, s.branch),
         g.isClean(s.cwd).then((c) => !c),
         g.mergePreview(s.repo, target, s.branch),
+        // Is there actually anything for Promote to move? Only meaningful once an
+        // integration branch exists; false (nothing to do) otherwise — a Promote
+        // right after itself, or before any merge has landed, is a genuine no-op.
+        intPath ? g.aheadBehind(s.repo, s.baseBranch, intBranch).then((r) => r.ahead > 0) : Promise.resolve(false),
       ]);
       const merging = intPath ? (await g.mergeInProgress(intPath)) && this.mergingBranch === s.branch : false;
       s.merge = {
@@ -450,6 +458,7 @@ export class SessionManager {
         conflictFiles: preview.conflictFiles,
         checkedAt: Date.now(),
         merging,
+        promotable,
       };
     } catch {
       s.merge = {
@@ -462,6 +471,7 @@ export class SessionManager {
         conflictFiles: [],
         checkedAt: Date.now(),
         merging: false,
+        promotable: false,
       };
     }
   }

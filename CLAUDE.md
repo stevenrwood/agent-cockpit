@@ -88,14 +88,18 @@ table). The core loop:
 
 ## Restart survival
 
-`SessionManager` writes `worktrees/_state.json` on every change (goal, worktree, model, policy,
-the SDK's resumable session id, transcript) for every session that has a `providerSessionId`.
+`SessionManager` writes `worktrees/_state.<PORT>.json` (`<PORT>` = `COCKPIT_PORT`, default 8770 —
+**without this scoping, a second cockpit instance on a different port silently reattaches to the
+FIRST instance's live sessions on boot**, two independent drivers both believing they own the same
+real worktree/branch — found the hard way running a throwaway test instance) on every change (goal,
+worktree, model, policy, the SDK's resumable session id, transcript) for every session that has a
+`providerSessionId`.
 `SessionManager.restore()` runs once at boot, before `server.listen`, and reattaches each entry
 via `resume: providerSessionId` in the driver's `query()` call — the model-side history reloads,
 so a reattached agent genuinely remembers prior turns. A session whose worktree no longer exists
 on disk is silently skipped. A reattached session always comes back `idle` (an in-flight turn or
 blocked permission can't be replayed); send it a follow-up to continue.
-`worktrees/_state.json` is deliberately INSIDE `worktrees/` so a graceful `teardown()` clears it
+`worktrees/_state.<PORT>.json` is deliberately INSIDE `worktrees/` so a graceful `teardown()` clears it
 along with everything else — see the gotcha below about that not always working on Windows.
 
 ## Session history
@@ -108,7 +112,7 @@ a `git diff` vs base to `history/<id>.json` + `history/<id>.html` (the exact `re
 output). It's called at the START of both `remove()` and each iteration of `teardown()`'s loop —
 BEFORE the `git worktree remove`, since the diff needs the worktree. `GET /history` lists every
 archived session (`historyView.ts`); `GET /history/:id` serves the frozen HTML. Unlike
-`worktrees/_state.json`, `history/` is NEVER cleared by teardown — it's meant to outlive
+`worktrees/_state.<PORT>.json`, `history/` is NEVER cleared by teardown — it's meant to outlive
 everything else.
 
 ## Provider-agnostic (Tier-1 model swap)
@@ -140,7 +144,7 @@ Native non-Anthropic agents (a real GPT/Gemini agent, or CLI agents like aider) 
   `{label: command}` map (up to 8 entries); no cockpit-side knowledge of what the labels mean.
 - `src/sessionManager.ts` — worktree lifecycle, session registry, SSE fan-out, all merge
   sequencing (integration worktree, merge/abort/promote, teardown), restart survival
-  (`persist()`/`restore()` against `worktrees/_state.json`), and archiving to `history/`
+  (`persist()`/`restore()` against `worktrees/_state.<PORT>.json`), and archiving to `history/`
   (`archive()`, called from `remove()`/`teardown()` before the worktree goes).
 - `src/history.ts` / `src/historyView.ts` — durable per-session archive (`history/<id>.json` +
   a frozen `<id>.html` results page) and the `GET /history` list page.
@@ -171,8 +175,8 @@ shell untouched — it already renders any `DriverState`.
 - **Windows file locks** — a worktree open in an editor may resist deletion on shutdown; the git
   worktree is unregistered regardless, and the empty dir clears once the editor releases it. A
   locked file ANYWHERE under `worktrees/` aborts the whole-directory `rmSync` in `teardown()` as
-  one unit (Node's recursive rm), which would otherwise leave a stale `_state.json` behind for
-  the next boot to wrongly try to reattach — `teardown()` explicitly rewrites `_state.json` to
+  one unit (Node's recursive rm), which would otherwise leave a stale `_state.<PORT>.json` behind for
+  the next boot to wrongly try to reattach — `teardown()` explicitly rewrites `_state.<PORT>.json` to
   empty in that failure path so a graceful shutdown never resurrects an already-torn-down session.
 - **If sessions immediately error**, the machine likely isn't logged into Claude Code — the
   Agent SDK uses ambient auth (the same login `claude` uses), not the cockpit's own (there is none).

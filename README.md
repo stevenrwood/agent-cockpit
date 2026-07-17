@@ -201,7 +201,7 @@ the editor releases it.
 ## Restart survival (shipped)
 
 A **crash or `taskkill`/`Stop-Process`** (anything that skips graceful teardown) does not lose
-your sessions. Every change writes a small `worktrees/_state.json` snapshot (goal, worktree
+your sessions. Every change writes a small `worktrees/_state.<PORT>.json` snapshot (goal, worktree
 path, model, permission policy, the Claude Agent SDK's own resumable session id, and the
 visible transcript) for every session that has one. On the next `npm start`, the server
 **reattaches** to each one before it starts listening — same worktree, same branch, and,
@@ -214,7 +214,7 @@ permission decision) — there's no way to replay an in-flight tool call after t
 held its promise is gone. A reattached session always comes back **idle**; send it a follow-up
 ("continue", "what's your status?") to pick back up.
 
-`worktrees/_state.json` lives *inside* `worktrees/` on purpose: a **graceful** shutdown
+`worktrees/_state.<PORT>.json` lives *inside* `worktrees/` on purpose: a **graceful** shutdown
 (`⏻ Shutdown` / Ctrl+C) removes the whole directory as part of normal teardown, which correctly
 clears it too — a clean shutdown means there's nothing left to resume. Only a shutdown that
 skips teardown leaves the file behind for the next boot to find.

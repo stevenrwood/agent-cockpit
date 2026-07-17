@@ -900,7 +900,10 @@
           ? `<button data-open-integration title="Open the integration worktree to resolve">⧉ Open integration</button>
              ${m.merging ? '<button class="deny" data-abort-merge>Abort merge</button>' : ''}` : '';
         const integrationLive = m.targetBranch !== m.baseBranch;
-        const promote = integrationLive && !m.merging
+        // promotable, not just integrationLive: the integration branch stays around
+        // after a promote (it's never deleted), so gating on its mere existence left
+        // the button clickable forever, even with nothing left to fast-forward.
+        const promote = integrationLive && m.promotable && !m.merging
           ? `<button data-promote title="Fast-forward ${esc(m.baseBranch)} up to the integration branch">Promote → ${esc(m.baseBranch)}</button>` : '';
         return `<div class="merge${cls}">
           <div class="row between">

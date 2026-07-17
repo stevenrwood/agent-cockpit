@@ -109,6 +109,7 @@ export interface MergeStatus {
   conflictFiles: string[];
   checkedAt: number;
   merging: boolean; // a conflicted merge of THIS branch is live in the main tree
+  promotable: boolean; // integration branch is ahead of base — Promote would actually move something
 }
 
 /** Shell-level record: worktree/meta + a live snapshot of the driver's state. */
