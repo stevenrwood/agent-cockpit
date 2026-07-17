@@ -1,17 +1,22 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ClaudeAgentDriver } from './drivers/claudeAgent.js';
 import * as g from './git.js';
 import { readManifest } from './manifest.js';
 import { renderResults } from './resultsView.js';
-import type { MergeStatus, PermissionDecision, RepoManifest, SessionDriver, SessionSnapshot } from './types.js';
+import type { ChatEntry, MergeStatus, PermissionDecision, RepoManifest, SessionDriver, SessionSnapshot } from './types.js';
 
 const exec = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const WORKTREES_DIR = path.resolve(here, '..', 'worktrees');
+// Lives INSIDE worktrees/ on purpose: a graceful shutdown (teardown()) rmSync's
+// the whole directory, which correctly wipes this too — "cleanly shut down"
+// means nothing left to resume. A crash/force-kill never reaches teardown, so
+// the file survives and the next boot restores from it.
+const STATE_FILE = path.join(WORKTREES_DIR, '_state.json');
 
 interface Session {
   id: string;
@@ -23,10 +28,28 @@ interface Session {
   baseURL?: string;
   createdAt: number;
   driver: SessionDriver;
+  testserverPort: number; // this session's pre-assigned -testserver port (see testserverDirective)
   merge?: MergeStatus; // cached; recomputed on demand + after merges
   uncommitted?: boolean; // last turn finished with a dirty worktree
   commitNudged?: boolean; // we already told it to commit since the last user message
   manifest?: RepoManifest; // read once at spawn time from the worktree's .cockpit.json
+}
+
+/** What gets written to STATE_FILE — just enough to reattach after a restart. */
+interface PersistedSession {
+  id: string;
+  goal: string;
+  repo: string;
+  branch: string;
+  baseBranch: string;
+  cwd: string;
+  baseURL?: string;
+  createdAt: number;
+  model?: string;
+  permissionPolicy: 'ask' | 'acceptEdits' | 'bypass';
+  providerSessionId: string;
+  testserverPort: number;
+  transcript: ChatEntry[];
 }
 
 // Appended to every worker's system prompt (keeps the claude_code preset +
@@ -85,6 +108,84 @@ export class SessionManager {
 
   private emit() {
     for (const cb of this.listeners) cb();
+    this.persist();
+  }
+
+  // Best-effort snapshot of every resumable session to disk, so a crash/kill
+  // (anything that skips teardown()) can reattach on next boot. Cheap enough
+  // (a handful of small sessions, local disk) to just do inline on every change
+  // rather than debounce.
+  private persist(): void {
+    try {
+      mkdirSync(WORKTREES_DIR, { recursive: true });
+      const entries: PersistedSession[] = [];
+      for (const s of this.sessions.values()) {
+        const st = s.driver.getState();
+        if (!st.providerSessionId) continue; // nothing to reattach to yet
+        entries.push({
+          id: s.id,
+          goal: s.goal,
+          repo: s.repo,
+          branch: s.branch,
+          baseBranch: s.baseBranch,
+          cwd: s.cwd,
+          baseURL: s.baseURL,
+          createdAt: s.createdAt,
+          model: st.model,
+          permissionPolicy: st.permissionPolicy ?? 'ask',
+          providerSessionId: st.providerSessionId,
+          testserverPort: s.testserverPort,
+          transcript: s.driver.getTranscript(),
+        });
+      }
+      writeFileSync(STATE_FILE, JSON.stringify({ counter: this.counter, sessions: entries }), 'utf8');
+    } catch {
+      /* best-effort — a failed write just means a crash won't resume that session */
+    }
+  }
+
+  /**
+   * Reattach to every session left over from a prior, non-graceful exit (its
+   * worktree still on disk + a resumable provider session id). Call once at
+   * boot, before the server starts listening. A session whose worktree is gone
+   * (e.g. manually deleted) is silently skipped — nothing to reattach into.
+   */
+  restore(): void {
+    let data: { counter?: number; sessions?: PersistedSession[] };
+    try {
+      data = JSON.parse(readFileSync(STATE_FILE, 'utf8'));
+    } catch {
+      return; // no prior state — normal on a fresh checkout or after a clean teardown
+    }
+    this.counter = Math.max(this.counter, data.counter ?? 0);
+    for (const p of data.sessions ?? []) {
+      if (!existsSync(p.cwd)) continue;
+      const manifest = readManifest(p.cwd);
+      const driver = new ClaudeAgentDriver(() => this.onDriverChange(session));
+      const session: Session = {
+        id: p.id,
+        goal: p.goal,
+        repo: p.repo,
+        branch: p.branch,
+        baseBranch: p.baseBranch,
+        cwd: p.cwd,
+        baseURL: p.baseURL,
+        createdAt: p.createdAt,
+        driver,
+        manifest,
+        testserverPort: p.testserverPort,
+      };
+      this.sessions.set(p.id, session);
+      driver.start({
+        cwd: p.cwd,
+        model: p.model,
+        baseURL: p.baseURL,
+        resume: p.providerSessionId,
+        seedTranscript: p.transcript,
+        systemPromptAppend: WORKER_DIRECTIVE + testserverDirective(p.testserverPort),
+        permissionPolicy: p.permissionPolicy,
+      });
+    }
   }
 
   /** Worktree cwd for a session (used to scope a per-session terminal). */
@@ -156,6 +257,7 @@ export class SessionManager {
     // Read from the worktree so a branch that edits the manifest is honored.
     const manifest = readManifest(cwd);
 
+    const testserverPort = TESTSERVER_PORT_BASE + this.counter;
     const driver = new ClaudeAgentDriver(() => this.onDriverChange(session));
     const session: Session = {
       id,
@@ -168,6 +270,7 @@ export class SessionManager {
       createdAt: Date.now(),
       driver,
       manifest,
+      testserverPort,
     };
     this.sessions.set(id, session);
 
@@ -177,7 +280,7 @@ export class SessionManager {
       model: input.model,
       baseURL: input.baseURL,
       apiKey: input.apiKey,
-      systemPromptAppend: WORKER_DIRECTIVE + testserverDirective(TESTSERVER_PORT_BASE + this.counter),
+      systemPromptAppend: WORKER_DIRECTIVE + testserverDirective(testserverPort),
       permissionMode: input.permissionMode,
       permissionPolicy: input.permissionPolicy,
     });
@@ -423,7 +526,16 @@ export class SessionManager {
     try {
       rmSync(WORKTREES_DIR, { recursive: true, force: true });
     } catch {
-      /* ignore */
+      // A stray locked file (e.g. a leftover process holding a handle inside
+      // some OTHER worktree) can abort the whole recursive delete. Clear the
+      // state file on its own regardless — a graceful teardown must never
+      // leave a resumable session behind for the next boot's restore() to
+      // reattach to, even if the directory cleanup itself is incomplete.
+      try {
+        writeFileSync(STATE_FILE, JSON.stringify({ counter: this.counter, sessions: [] }), 'utf8');
+      } catch {
+        /* ignore */
+      }
     }
     this.sessions.clear();
     this.integrations.clear();

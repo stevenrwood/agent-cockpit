@@ -57,6 +57,8 @@ export interface DriverState {
 export interface DriverStartOptions {
   goal?: string; // initial user message; omit to open the session idle (chat dispatcher)
   primeText?: string; // silent priming message (logged as system) — used to seed a post-reset session
+  resume?: string; // provider session id to reattach to (cockpit restart recovery); wins over goal/primeText
+  seedTranscript?: ChatEntry[]; // prior transcript to restore into the card on a resumed session
   cwd: string; // the git worktree this session works in
   model?: string;
   baseURL?: string; // Tier-1: point the harness at a gateway (LiteLLM/Ollama/...)

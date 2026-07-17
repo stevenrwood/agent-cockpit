@@ -81,7 +81,20 @@ table). The core loop:
    surface. Resolve conflicts via **⧉ Open integration** + **Abort merge**. **Promote → \<base\>**
    fast-forwards the real base up to the reviewed integration branch.
 5. **Shutdown** — **⏻ Shutdown** (or `POST /api/shutdown`, or Ctrl+C) tears down all cockpit
-   worktrees but **keeps all branches** (work survives).
+   worktrees but **keeps all branches** (work survives). A crash or `taskkill` (anything that
+   skips this) does NOT lose sessions either — see "Restart survival" below.
+
+## Restart survival
+
+`SessionManager` writes `worktrees/_state.json` on every change (goal, worktree, model, policy,
+the SDK's resumable session id, transcript) for every session that has a `providerSessionId`.
+`SessionManager.restore()` runs once at boot, before `server.listen`, and reattaches each entry
+via `resume: providerSessionId` in the driver's `query()` call — the model-side history reloads,
+so a reattached agent genuinely remembers prior turns. A session whose worktree no longer exists
+on disk is silently skipped. A reattached session always comes back `idle` (an in-flight turn or
+blocked permission can't be replayed); send it a follow-up to continue.
+`worktrees/_state.json` is deliberately INSIDE `worktrees/` so a graceful `teardown()` clears it
+along with everything else — see the gotcha below about that not always working on Windows.
 
 ## Provider-agnostic (Tier-1 model swap)
 
@@ -110,8 +123,9 @@ Native non-Anthropic agents (a real GPT/Gemini agent, or CLI agents like aider) 
   (keyed by id: `base` or a session id) behind the base and per-session flyout terminals.
 - `src/manifest.ts` — reads/validates a repo's `.cockpit.json` as an arbitrary
   `{label: command}` map (up to 8 entries); no cockpit-side knowledge of what the labels mean.
-- `src/sessionManager.ts` — worktree lifecycle, session registry, SSE fan-out, and all merge
-  sequencing (integration worktree, merge/abort/promote, teardown).
+- `src/sessionManager.ts` — worktree lifecycle, session registry, SSE fan-out, all merge
+  sequencing (integration worktree, merge/abort/promote, teardown), and restart survival
+  (`persist()`/`restore()` against `worktrees/_state.json`).
 - `src/git.ts` — non-throwing git helpers (ahead/behind, trial-merge conflict preflight,
   merge/ff/abort, worktree discovery).
 - `src/server.ts` — `node:http` server: static UI + REST + SSE (`/api/events`, `/api/chat/*`,
@@ -137,7 +151,11 @@ shell untouched — it already renders any `DriverState`.
   worktree. **Promote** is the only step that moves the real base, and it's a guarded
   fast-forward (main must be clean and on base).
 - **Windows file locks** — a worktree open in an editor may resist deletion on shutdown; the git
-  worktree is unregistered regardless, and the empty dir clears once the editor releases it.
+  worktree is unregistered regardless, and the empty dir clears once the editor releases it. A
+  locked file ANYWHERE under `worktrees/` aborts the whole-directory `rmSync` in `teardown()` as
+  one unit (Node's recursive rm), which would otherwise leave a stale `_state.json` behind for
+  the next boot to wrongly try to reattach — `teardown()` explicitly rewrites `_state.json` to
+  empty in that failure path so a graceful shutdown never resurrects an already-torn-down session.
 - **Adding a new client-side route/EventSource call** — must go through `withToken(url)` (for
   `EventSource`/anchor `href`s) or rely on the patched `window.fetch` (already adds the header
   for any relative `/...` URL, so plain `fetch('/api/...')` needs nothing extra). A raw

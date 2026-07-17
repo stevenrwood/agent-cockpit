@@ -285,6 +285,11 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// Reattach to any sessions left over from a non-graceful exit (crash/kill)
+// before accepting requests, so the first /api/state a client sees already
+// has them.
+manager.restore();
+
 server.listen(PORT, HOST, () => {
   console.log(`agent-cockpit → http://${HOST}:${PORT}`);
 });

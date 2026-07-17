@@ -198,6 +198,27 @@ A worktree still open in an external editor may resist deletion on Windows (an e
 lock) — the git worktree is unregistered regardless; the empty directory can be removed once
 the editor releases it.
 
+## Restart survival (shipped)
+
+A **crash or `taskkill`/`Stop-Process`** (anything that skips graceful teardown) does not lose
+your sessions. Every change writes a small `worktrees/_state.json` snapshot (goal, worktree
+path, model, permission policy, the Claude Agent SDK's own resumable session id, and the
+visible transcript) for every session that has one. On the next `npm start`, the server
+**reattaches** to each one before it starts listening — same worktree, same branch, and,
+because the SDK's `resume` loads the model-side conversation history, the agent genuinely
+remembers what it was doing (verified: asked a reattached session what its last shell command
+was, and it answered correctly from before the crash).
+
+What does **not** survive: whatever the agent was mid-turn on (a running turn, a blocked
+permission decision) — there's no way to replay an in-flight tool call after the process that
+held its promise is gone. A reattached session always comes back **idle**; send it a follow-up
+("continue", "what's your status?") to pick back up.
+
+`worktrees/_state.json` lives *inside* `worktrees/` on purpose: a **graceful** shutdown
+(`⏻ Shutdown` / Ctrl+C) removes the whole directory as part of normal teardown, which correctly
+clears it too — a clean shutdown means there's nothing left to resume. Only a shutdown that
+skips teardown leaves the file behind for the next boot to find.
+
 ## Context meter
 
 Each card shows a color-coded context meter (green < 70%, amber < 70–90%, red ≥ 90%). The

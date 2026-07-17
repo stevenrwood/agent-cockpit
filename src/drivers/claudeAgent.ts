@@ -108,6 +108,10 @@ export class ClaudeAgentDriver implements SessionDriver {
         cwd: opts.cwd,
         model: opts.model,
         env,
+        // Reattach to a prior conversation (cockpit restart recovery) instead
+        // of starting fresh. Loads the model-side history; we separately seed
+        // the card's own visible transcript below.
+        ...(opts.resume ? { resume: opts.resume } : {}),
         // A full custom prompt wins (dispatcher); otherwise keep the claude_code
         // preset (loads CLAUDE.md) and append the worker standing directives.
         ...(opts.systemPrompt
@@ -126,7 +130,16 @@ export class ClaudeAgentDriver implements SessionDriver {
       } as any,
     });
 
-    if (opts.goal) {
+    if (opts.seedTranscript?.length) this.transcript = [...opts.seedTranscript];
+
+    if (opts.resume) {
+      // Reattached, not resent: whatever it was doing mid-turn (a running turn,
+      // a blocked permission) can't be replayed, so it comes back idle — the
+      // operator sends a follow-up ("continue", "what's your status?") to pick
+      // back up. Full model-side history is already loaded via `resume` above.
+      this.log({ role: 'system', ts: Date.now(), text: '↺ reattached after a cockpit restart — send a message to continue' });
+      this.set({ status: 'idle', model: opts.model, permissionPolicy: this.policy, providerSessionId: opts.resume });
+    } else if (opts.goal) {
       this.input.push(opts.goal);
       this.log({ role: 'user', ts: Date.now(), text: opts.goal });
       this.set({ status: 'running', model: opts.model, permissionPolicy: this.policy });
