@@ -8,6 +8,8 @@ import { Dispatcher, BASE_REPO } from './dispatcher.js';
 import { TerminalManager, normalizeShell } from './terminal.js';
 import { autocorrect } from './autocorrect.js';
 import { renderHelp } from './helpPage.js';
+import { listHistory, readHistoryHtml } from './history.js';
+import { renderHistoryList } from './historyView.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.COCKPIT_PORT ?? 8770);
@@ -107,6 +109,20 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && (url.pathname === '/help' || url.pathname === '/help.html')) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(renderHelp());
+      return;
+    }
+
+    // --- session history: durable, outlives the live registry (see history.ts) ---
+    if (method === 'GET' && url.pathname === '/history') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(renderHistoryList(listHistory(), TOKEN));
+      return;
+    }
+    if (method === 'GET' && parts[0] === 'history' && parts[1]) {
+      const html = readHistoryHtml(parts[1]);
+      if (html == null) return send(res, 404, { error: 'not found' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(html);
       return;
     }
 

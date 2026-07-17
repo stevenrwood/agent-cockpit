@@ -217,6 +217,7 @@
       <button id="spawnToggle">＋ Spawn session</button>
       <button class="ghost" id="refreshMerge" style="margin-left:auto">↻ Check all merges</button>
       <button class="ghost" id="termToggle" title="Toggle terminal (Ctrl+`)">▸_ Terminal</button>
+      <a class="btn ghost" id="historyBtn" href="#" target="_blank" rel="noopener" title="Every archived session — survives Remove and cockpit restarts">🗂 History</a>
       <a class="btn ghost" id="helpBtn" href="#" target="_blank" rel="noopener" title="Open the manual (how to use the cockpit)">? Help</a>
       <button class="ghost" id="shutdown" title="Tear down all cockpit worktrees (branches kept) and stop the server">⏻ Shutdown</button>
     </header>
@@ -362,6 +363,7 @@
       const expandedGoals = new Set(); // survive the full re-render on each SSE tick
 
       document.getElementById('helpBtn').href = withToken('/help');
+      document.getElementById('historyBtn').href = withToken('/history');
 
       function esc(s) { return String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
       function post(path, body) {

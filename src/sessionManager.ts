@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ClaudeAgentDriver } from './drivers/claudeAgent.js';
 import * as g from './git.js';
+import { recordSession } from './history.js';
 import { readManifest } from './manifest.js';
 import { renderResults } from './resultsView.js';
 import type { ChatEntry, MergeStatus, PermissionDecision, RepoManifest, SessionDriver, SessionSnapshot } from './types.js';
@@ -218,8 +219,8 @@ export class SessionManager {
     }
   }
 
-  snapshots(): SessionSnapshot[] {
-    return [...this.sessions.values()].map((s) => ({
+  private snapshotOf(s: Session): SessionSnapshot {
+    return {
       id: s.id,
       goal: s.goal,
       repo: s.repo,
@@ -232,7 +233,23 @@ export class SessionManager {
       uncommitted: s.uncommitted,
       manifest: s.manifest,
       ...s.driver.getState(),
-    }));
+    };
+  }
+
+  snapshots(): SessionSnapshot[] {
+    return [...this.sessions.values()].map((s) => this.snapshotOf(s));
+  }
+
+  // Freeze the session's final state + diff to history/ before its worktree
+  // disappears — the durable record that outlives Remove or a shutdown. The
+  // diff needs the worktree, so this MUST run before `git worktree remove`.
+  private async archive(s: Session): Promise<void> {
+    try {
+      const { status, patch } = await g.resultsDiff(s.cwd, s.baseBranch);
+      recordSession(this.snapshotOf(s), status, patch);
+    } catch {
+      /* best-effort — a failed archive isn't fatal, the branch is still the source of truth */
+    }
   }
 
   async create(input: CreateSessionInput): Promise<SessionSnapshot> {
@@ -506,6 +523,7 @@ export class SessionManager {
     const repos = new Set<string>();
     for (const s of this.sessions.values()) {
       repos.add(s.repo);
+      await this.archive(s);
       try {
         s.driver.dispose();
       } catch {
@@ -545,6 +563,7 @@ export class SessionManager {
   async remove(id: string, dropWorktree = true): Promise<boolean> {
     const s = this.sessions.get(id);
     if (!s) return false;
+    await this.archive(s);
     s.driver.dispose();
     this.sessions.delete(id);
     if (dropWorktree) {

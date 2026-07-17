@@ -219,6 +219,27 @@ held its promise is gone. A reattached session always comes back **idle**; send 
 clears it too — a clean shutdown means there's nothing left to resume. Only a shutdown that
 skips teardown leaves the file behind for the next boot to find.
 
+## Session history (shipped)
+
+Restart survival (above) protects a **live** session from a crash. It does not protect a
+**finished** one: once you click **✕ Remove**, or a graceful shutdown tears down every session
+that's still live at the time, the in-memory record — card, chat transcript, Results page — is
+gone for good. The branch and its commits always survive (by design), but the cockpit's own
+account of what happened does not, unless it's archived first.
+
+Every session is archived to `history/` (one `<id>.json` + a frozen `<id>.html` results page,
+identical to the live Results view) at the exact moment it would otherwise be lost — inside
+`remove()` and inside `teardown()`, before the worktree the diff is computed from disappears.
+This makes `history/` an append-only log that **survives Remove, restarts, and shutdowns** —
+unlike the live registry.
+
+- **🗂 History** header button (or `GET /history`) — every archived session, newest first: goal,
+  repo/branch, model, turns, cost, status.
+- Click through to `GET /history/:id` — the exact frozen Results page (stats, final result,
+  changed files, diff vs base) as it looked the moment it was archived.
+- `history/` is gitignored (like `worktrees/`) — it holds diffs of whatever repo you pointed the
+  cockpit at, not agent-cockpit's own content.
+
 ## Context meter
 
 Each card shows a color-coded context meter (green < 70%, amber < 70–90%, red ≥ 90%). The

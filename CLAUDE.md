@@ -96,6 +96,19 @@ blocked permission can't be replayed); send it a follow-up to continue.
 `worktrees/_state.json` is deliberately INSIDE `worktrees/` so a graceful `teardown()` clears it
 along with everything else — see the gotcha below about that not always working on Windows.
 
+## Session history
+
+Restart survival protects a LIVE session from a crash; it does nothing for a FINISHED one — once
+`remove()` deletes it from `this.sessions` (via ✕ Remove, or every session still live when
+`teardown()` runs), the in-memory record is gone, branch aside. `SessionManager.archive(s)`
+(private helper, calls `history.ts`'s `recordSession`) freezes goal/stats/transcript-summary +
+a `git diff` vs base to `history/<id>.json` + `history/<id>.html` (the exact `renderResults()`
+output). It's called at the START of both `remove()` and each iteration of `teardown()`'s loop —
+BEFORE the `git worktree remove`, since the diff needs the worktree. `GET /history` lists every
+archived session (`historyView.ts`); `GET /history/:id` serves the frozen HTML. Unlike
+`worktrees/_state.json`, `history/` is NEVER cleared by teardown — it's meant to outlive
+everything else.
+
 ## Provider-agnostic (Tier-1 model swap)
 
 To route a session to a non-default or local model **without changing anything else**, pass a
@@ -124,8 +137,11 @@ Native non-Anthropic agents (a real GPT/Gemini agent, or CLI agents like aider) 
 - `src/manifest.ts` — reads/validates a repo's `.cockpit.json` as an arbitrary
   `{label: command}` map (up to 8 entries); no cockpit-side knowledge of what the labels mean.
 - `src/sessionManager.ts` — worktree lifecycle, session registry, SSE fan-out, all merge
-  sequencing (integration worktree, merge/abort/promote, teardown), and restart survival
-  (`persist()`/`restore()` against `worktrees/_state.json`).
+  sequencing (integration worktree, merge/abort/promote, teardown), restart survival
+  (`persist()`/`restore()` against `worktrees/_state.json`), and archiving to `history/`
+  (`archive()`, called from `remove()`/`teardown()` before the worktree goes).
+- `src/history.ts` / `src/historyView.ts` — durable per-session archive (`history/<id>.json` +
+  a frozen `<id>.html` results page) and the `GET /history` list page.
 - `src/git.ts` — non-throwing git helpers (ahead/behind, trial-merge conflict preflight,
   merge/ff/abort, worktree discovery).
 - `src/server.ts` — `node:http` server: static UI + REST + SSE (`/api/events`, `/api/chat/*`,
