@@ -1,5 +1,4 @@
 import http from 'node:http';
-import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,51 +12,11 @@ import { renderHistoryList } from './historyView.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.COCKPIT_PORT ?? 8770);
-// Default stays loopback-only (single local operator, no auth). Set
-// COCKPIT_HOST=0.0.0.0 (or a specific interface IP, e.g. the Tailscale address)
-// to reach the cockpit from another of YOUR OWN devices — e.g. over a Tailscale
-// tailnet, which is authenticated device-to-device and never public internet.
-// Do not set this to expose the cockpit to an untrusted network: there is still
-// no login, and anyone who can reach the port can drive real agent sessions.
+// Default stays loopback-only (single local operator). Set COCKPIT_HOST=0.0.0.0
+// (or a specific interface IP, e.g. the Tailscale address) to reach the cockpit
+// from another of YOUR OWN devices on your LAN/tailnet. There is no auth — it
+// trusts whoever can reach the port, by design (single local operator).
 const HOST = process.env.COCKPIT_HOST ?? '127.0.0.1';
-
-// Shared-secret token gating every /api/* route (and /help). The document
-// itself (GET / and static assets under /public) stays open so the page can
-// load and prompt the operator for the token — it has no data on it. Set
-// COCKPIT_TOKEN yourself, or one is generated and printed here each run.
-const TOKEN = process.env.COCKPIT_TOKEN ?? crypto.randomBytes(24).toString('base64url');
-if (!process.env.COCKPIT_TOKEN) {
-  console.log(`\nNo COCKPIT_TOKEN set — generated one for this run:\n\n  ${TOKEN}\n`);
-}
-function isAuthed(req: http.IncomingMessage, url: URL): boolean {
-  const header = req.headers.authorization;
-  if (header && header === `Bearer ${TOKEN}`) return true;
-  return url.searchParams.get('token') === TOKEN;
-}
-
-// Full-page routes reached by a plain browser navigation (an <a href>, not a
-// fetch()/EventSource call) — Help, History, and a History detail page. A
-// stale/wrong token here can't self-heal the way fetch() does (the patched
-// window.fetch in index.html clears localStorage + reloads on a 401; a raw
-// navigation has no such handler and would otherwise just show bare JSON).
-function isPageRoute(pathname: string, parts: string[]): boolean {
-  return pathname === '/help' || pathname === '/help.html' || pathname === '/history' || (parts[0] === 'history' && !!parts[1]);
-}
-
-// Auto-recovery landing for a page-route hit with a stale/missing token: clear
-// it and bounce to `/`, where the SPA prompts fresh — same effect as the
-// fetch() 401 handler, just reachable from a plain link click.
-function sendStaleTokenPage(res: http.ServerResponse) {
-  res.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8' });
-  res.end(`<!doctype html><html><head><meta charset="utf-8"><title>Re-authenticating…</title></head>
-<body style="font:14px -apple-system,'Segoe UI',system-ui,sans-serif;padding:40px;color:#1f2328">
-  <p>Your saved token is out of date — clearing it and sending you back to re-enter it…</p>
-  <script>
-    try { localStorage.removeItem('cockpit.token'); } catch (e) {}
-    location.href = '/';
-  </script>
-</body></html>`);
-}
 
 const manager = new SessionManager();
 
@@ -126,12 +85,6 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // --- everything past here talks to real sessions/data: require the token ---
-    if (!isAuthed(req, url)) {
-      if (method === 'GET' && isPageRoute(url.pathname, parts)) return sendStaleTokenPage(res);
-      return send(res, 401, { error: 'unauthorized' });
-    }
-
     // --- help / manual page ---
     if (method === 'GET' && (url.pathname === '/help' || url.pathname === '/help.html')) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -142,7 +95,7 @@ const server = http.createServer(async (req, res) => {
     // --- session history: durable, outlives the live registry (see history.ts) ---
     if (method === 'GET' && url.pathname === '/history') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(renderHistoryList(listHistory(), TOKEN));
+      res.end(renderHistoryList(listHistory()));
       return;
     }
     if (method === 'GET' && parts[0] === 'history' && parts[1]) {

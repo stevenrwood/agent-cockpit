@@ -36,14 +36,14 @@ npm install
 npm start            # → http://127.0.0.1:8770   (set COCKPIT_PORT to change)
 ```
 
-That's it — there is no build, no database, no external service. It binds to `127.0.0.1` only.
-Every `/api/*` route (and `/help`) requires a **shared-secret token** — `COCKPIT_TOKEN` if set,
-else one is generated and printed to the console each run. The UI prompts for it once and
-remembers it in `localStorage`; see "Auth" in README.md for the mechanics.
+That's it — there is no build, no database, no external service. It binds to `127.0.0.1` only
+and has **no auth** — a deliberate call for a single-operator setup on a trusted LAN (it briefly
+had a shared-secret token; removed at the user's request as more friction than the threat model
+justified — see git history if it's ever needed again).
 
 To check on it from your phone, `.\cockpit.ps1 -Tailscale` binds to this PC's Tailscale IP
-instead (needs a one-time firewall rule scoped to the Tailscale adapter — see README.md). The
-token above is what makes that safe to do; still never bind to a real LAN/public interface.
+instead (needs a one-time firewall rule scoped to the Tailscale adapter — see README.md). Never
+bind to a real LAN/public interface: there is still no login.
 
 To verify it's up without a browser:
 
@@ -145,8 +145,8 @@ Native non-Anthropic agents (a real GPT/Gemini agent, or CLI agents like aider) 
 - `src/git.ts` — non-throwing git helpers (ahead/behind, trial-merge conflict preflight,
   merge/ff/abort, worktree discovery).
 - `src/server.ts` — `node:http` server: static UI + REST + SSE (`/api/events`, `/api/chat/*`,
-  `/api/terminal/*`) + shutdown/signals + the token gate (`isAuthed`). SSE writes are
-  non-throwing (a disconnect can't crash it).
+  `/api/terminal/*`) + shutdown/signals. No auth. SSE writes are non-throwing (a disconnect
+  can't crash it).
 - `public/index.html` — the single-file vanilla-JS UI (dispatcher chat, cards, flyout terminal,
   flash, meters, merge controls).
 
@@ -172,11 +172,8 @@ shell untouched — it already renders any `DriverState`.
   one unit (Node's recursive rm), which would otherwise leave a stale `_state.json` behind for
   the next boot to wrongly try to reattach — `teardown()` explicitly rewrites `_state.json` to
   empty in that failure path so a graceful shutdown never resurrects an already-torn-down session.
-- **Adding a new client-side route/EventSource call** — must go through `withToken(url)` (for
-  `EventSource`/anchor `href`s) or rely on the patched `window.fetch` (already adds the header
-  for any relative `/...` URL, so plain `fetch('/api/...')` needs nothing extra). A raw
-  `<a href="/api/...">` or `new EventSource('/api/...')` without `withToken(...)` will 401.
-- **Auth** — if sessions immediately error, the machine likely isn't logged into Claude Code.
+- **If sessions immediately error**, the machine likely isn't logged into Claude Code — the
+  Agent SDK uses ambient auth (the same login `claude` uses), not the cockpit's own (there is none).
 
 ## Self-verify a change
 

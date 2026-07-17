@@ -248,21 +248,17 @@ window is set immediately from the model on session init and overridden with the
 input + cache tokens (current context, not cumulative billing), and a compaction (`↺`) drops
 it naturally.
 
-## Auth (shared-secret token)
+## No auth, by design
 
-Every `/api/*` route and `/help` require a token — either `Authorization: Bearer <token>`
-or a `?token=` query param (needed for `EventSource`, which can't set headers). Set
-`COCKPIT_TOKEN` yourself, or one is generated per run and printed to the server console on
-startup. The UI prompts for it once via `window.prompt`, remembers it in `localStorage`
-(`cockpit.token`), and injects it into every request automatically (a patched `window.fetch`
-adds the header; `EventSource`/anchor links get `?token=`). A 401 clears the stored token and
-reprompts — this is what a stale/wrong token looks like. `GET /` itself stays open (it's just
-the static shell, no data) so the page can load far enough to ask for the token.
+There is no login and no token — anyone who can reach the port can drive real agent sessions.
+This is intentional for a single-operator setup on a trusted LAN. It briefly had a
+shared-secret token (see git history if you ever want it back), but it was more friction than
+the threat model justified here; removed at the user's request. **Do not** put this behind a
+public IP or an untrusted network without adding something back.
 
 ## Remote access from your phone (Tailscale)
 
-The server only ever binds to loopback by default (`127.0.0.1`). Binding wider (below) is
-now gated by the token above, not by network reachability alone. To check on sessions from
+The server only ever binds to loopback by default (`127.0.0.1`). To check on sessions from
 your phone over your own [Tailscale](https://tailscale.com) tailnet (never the public
 internet):
 
@@ -297,7 +293,5 @@ the extension's toolbar menu). Sticks across restarts once set.
 - Tier-2 drivers (native non-Claude agents) — **parked** for now. Tier-1 (route a session to
   a local/OpenAI-compatible model via a gateway using per-session `baseURL`) already works;
   target for a local LLM on Apple Silicon via a LiteLLM Anthropic-passthrough proxy.
-- Token is a single shared secret (no per-user accounts, no rotation UI) — fine for a
-  single-operator setup; revoke by restarting with a new/unset `COCKPIT_TOKEN`.
 - Repo path must be the OS-native form (e.g. `C:/github/ioSender`), which is what the UI
   form expects — git is invoked with it directly.

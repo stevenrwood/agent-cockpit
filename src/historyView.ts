@@ -16,15 +16,14 @@ function fmtDate(ms?: number): string {
 }
 
 /** Durable list of every archived session — outlives the live cockpit registry. */
-export function renderHistoryList(entries: HistoryEntry[], token: string): string {
-  const q = `?token=${encodeURIComponent(token)}`;
+export function renderHistoryList(entries: HistoryEntry[]): string {
   const rows = entries.length
     ? entries
         .map((e) => {
           const badge = e.error ? 'err' : e.status === 'done' || e.status === 'idle' ? 'ok' : 'other';
           return `<tr>
             <td class="mono dim">${esc(fmtDate(e.finishedAt ?? e.recordedAt))}</td>
-            <td><a href="/history/${esc(e.id)}${q}" target="_blank" rel="noopener">${esc(e.goal).slice(0, 90)}</a></td>
+            <td><a href="/history/${esc(e.id)}" target="_blank" rel="noopener">${esc(e.goal).slice(0, 90)}</a></td>
             <td class="mono dim">${esc(e.repo.split(/[\\/]/).pop())} · ${esc(e.branch)}</td>
             <td class="mono">${esc(e.model || '—')}</td>
             <td class="mono">${e.turns}</td>

@@ -217,8 +217,8 @@
       <button id="spawnToggle">＋ Spawn session</button>
       <button class="ghost" id="refreshMerge" style="margin-left:auto">↻ Check all merges</button>
       <button class="ghost" id="termToggle" title="Toggle terminal (Ctrl+`)">▸_ Terminal</button>
-      <a class="btn ghost" id="historyBtn" href="#" target="_blank" rel="noopener" title="Every archived session — survives Remove and cockpit restarts">🗂 History</a>
-      <a class="btn ghost" id="helpBtn" href="#" target="_blank" rel="noopener" title="Open the manual (how to use the cockpit)">? Help</a>
+      <a class="btn ghost" id="historyBtn" href="/history" target="_blank" rel="noopener" title="Every archived session — survives Remove and cockpit restarts">🗂 History</a>
+      <a class="btn ghost" id="helpBtn" href="/help" target="_blank" rel="noopener" title="Open the manual (how to use the cockpit)">? Help</a>
       <button class="ghost" id="shutdown" title="Tear down all cockpit worktrees (branches kept) and stop the server">⏻ Shutdown</button>
     </header>
     <main>
@@ -327,43 +327,10 @@
     </aside>
 
     <script>
-      /* ================= AUTH (shared-secret token, localStorage) =================
-         Every /api/* + /help route on the server requires ?token= or an Authorization
-         header equal to COCKPIT_TOKEN. Prompt once, remember it, inject it into every
-         same-origin fetch; a 401 means a stale/wrong token, so clear it and re-prompt. */
-      function getToken() {
-        let t = localStorage.getItem('cockpit.token');
-        while (!t) {
-          t = window.prompt('Agent Cockpit token (see the server console on startup):');
-          if (t) localStorage.setItem('cockpit.token', t);
-        }
-        return t;
-      }
-      function withToken(url) {
-        const u = new URL(url, location.origin);
-        u.searchParams.set('token', getToken());
-        return u.pathname + u.search;
-      }
-      const _fetch = window.fetch.bind(window);
-      window.fetch = (input, init) => {
-        const url = typeof input === 'string' ? input : input.url;
-        if (url.startsWith('/')) {
-          init = { ...(init || {}) };
-          init.headers = { ...(init.headers || {}), Authorization: `Bearer ${getToken()}` };
-        }
-        return _fetch(input, init).then((r) => {
-          if (r.status === 401) { localStorage.removeItem('cockpit.token'); location.reload(); }
-          return r;
-        });
-      };
-
       const grid = document.getElementById('grid');
       const empty = document.getElementById('empty');
       const count = document.getElementById('count');
       const expandedGoals = new Set(); // survive the full re-render on each SSE tick
-
-      document.getElementById('helpBtn').href = withToken('/help');
-      document.getElementById('historyBtn').href = withToken('/history');
 
       function esc(s) { return String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
       function post(path, body) {
@@ -659,7 +626,7 @@
         }
       }
 
-      const chatEv = new EventSource(withToken('/api/chat/events'));
+      const chatEv = new EventSource('/api/chat/events');
       chatEv.onmessage = (m) => { try { renderChat(JSON.parse(m.data)); } catch {} };
       chatEv.onerror = () => {};
       setPhase('fresh');
@@ -678,7 +645,7 @@
 
       function connectTerm() {
         if (termEv) { termEv.close(); termEv = null; }
-        termEv = new EventSource(withToken(`/api/terminal/${termId}/events`));
+        termEv = new EventSource(`/api/terminal/${termId}/events`);
         termEv.onmessage = (m) => {
           try {
             const { chunk } = JSON.parse(m.data);
@@ -883,7 +850,7 @@
             ${manifestButtons(s)}
             <button class="ghost" data-term title="Open a terminal in this session's worktree">▸_ Term</button>
             ${s.finishedAt
-              ? `<a class="btn ${s.error ? 'deny' : 'ok'}" href="${withToken(`/api/sessions/${s.id}/results`)}" target="_blank" rel="noopener" title="${s.error ? 'Finished with error: ' + esc(s.error) : 'Finished successfully'} — open results (stats, final result, diff)">📄 Results</a>`
+              ? `<a class="btn ${s.error ? 'deny' : 'ok'}" href="/api/sessions/${s.id}/results" target="_blank" rel="noopener" title="${s.error ? 'Finished with error: ' + esc(s.error) : 'Finished successfully'} — open results (stats, final result, diff)">📄 Results</a>`
               : `<button class="ghost" disabled title="Enabled when the agent finishes a turn">📄 Results</button>`}
             <button class="ghost" data-vscode title="Open this worktree in a new VS Code window">⧉ VS Code</button>
             <button class="ghost" data-interrupt>Interrupt</button>
@@ -944,7 +911,7 @@
         document.body.innerHTML = '<p style="padding:40px;color:#57606a">Cockpit shut down. Worktrees removed; branches kept.</p>';
       });
 
-      const ev = new EventSource(withToken('/api/events'));
+      const ev = new EventSource('/api/events');
       ev.onmessage = (m) => render(JSON.parse(m.data));
       ev.onerror = () => {};
 
@@ -954,7 +921,7 @@
       if (!localStorage.getItem('cockpit.seenWelcome')) welcome.classList.add('show');
       document.getElementById('welcomeDismiss').addEventListener('click', closeWelcome);
       document.getElementById('welcomeOpen').addEventListener('click', () => {
-        window.open(withToken('/help'), '_blank', 'noopener');
+        window.open('/help', '_blank', 'noopener');
         closeWelcome();
       });
     </script>
