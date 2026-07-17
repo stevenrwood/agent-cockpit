@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ClaudeAgentDriver } from './drivers/claudeAgent.js';
@@ -60,6 +60,16 @@ interface PersistedSession {
   providerSessionId: string;
   testserverPort: number;
   transcript: ChatEntry[];
+  // Telemetry/results — without these a reattached session's Results page and
+  // stats silently reset to zero/undefined even though the work is real.
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+  contextWindow?: number;
+  contextUsed?: number;
+  resultText?: string;
+  finishedAt?: number;
 }
 
 // Appended to every worker's system prompt (keeps the claude_code preset +
@@ -146,6 +156,14 @@ export class SessionManager {
           providerSessionId: st.providerSessionId,
           testserverPort: s.testserverPort,
           transcript: s.driver.getTranscript(),
+          turns: st.turns,
+          inputTokens: st.inputTokens,
+          outputTokens: st.outputTokens,
+          costUsd: st.costUsd,
+          contextWindow: st.contextWindow,
+          contextUsed: st.contextUsed,
+          resultText: st.resultText,
+          finishedAt: st.finishedAt,
         });
       }
       writeFileSync(STATE_FILE, JSON.stringify({ counter: this.counter, sessions: entries }), 'utf8');
@@ -165,40 +183,80 @@ export class SessionManager {
     try {
       data = JSON.parse(readFileSync(STATE_FILE, 'utf8'));
     } catch {
+      // Only migrate on the true default port (COCKPIT_PORT unset). A throwaway
+      // instance on an explicit alternate port has no business touching the
+      // legacy file at all — restricting it this way, not just the delete-after-
+      // read below, closes the race where a test instance boots first and steals
+      // the real default-port instance's not-yet-migrated data outright.
+      if (process.env.COCKPIT_PORT) return;
       try {
         data = JSON.parse(readFileSync(LEGACY_STATE_FILE, 'utf8'));
+        // Consume it: a ONE-TIME migration, not a permanent fallback. Left in
+        // place, EVERY brand-new port (which never has its own scoped file yet)
+        // would adopt it forever — reintroducing the exact cross-instance
+        // leakage the scoped filename was meant to fix, just via this path
+        // instead. Confirmed the hard way: a second throwaway test instance on
+        // a never-used port picked up the user's real live session again.
+        try {
+          unlinkSync(LEGACY_STATE_FILE);
+        } catch {
+          /* best-effort; worst case it gets re-migrated (harmlessly) next boot */
+        }
       } catch {
         return; // no prior state at all — normal on a fresh checkout or after a clean teardown
       }
     }
     this.counter = Math.max(this.counter, data.counter ?? 0);
     for (const p of data.sessions ?? []) {
-      if (!existsSync(p.cwd)) continue;
-      const manifest = readManifest(p.cwd);
-      const driver = new ClaudeAgentDriver(() => this.onDriverChange(session));
-      const session: Session = {
-        id: p.id,
-        goal: p.goal,
-        repo: p.repo,
-        branch: p.branch,
-        baseBranch: p.baseBranch,
-        cwd: p.cwd,
-        baseURL: p.baseURL,
-        createdAt: p.createdAt,
-        driver,
-        manifest,
-        testserverPort: p.testserverPort,
-      };
-      this.sessions.set(p.id, session);
-      driver.start({
-        cwd: p.cwd,
-        model: p.model,
-        baseURL: p.baseURL,
-        resume: p.providerSessionId,
-        seedTranscript: p.transcript,
-        systemPromptAppend: WORKER_DIRECTIVE + testserverDirective(p.testserverPort),
-        permissionPolicy: p.permissionPolicy,
-      });
+      // One bad entry (a throw from readManifest/driver.start) must not abort the
+      // whole loop and silently drop every session after it in the list.
+      try {
+        if (!existsSync(p.cwd)) {
+          // Its own worktree is gone (removed while the cockpit was down) — nothing
+          // to reattach into, and no diff to archive to history/ either (that needs
+          // a live worktree). The branch itself, if it has commits, still survives
+          // in git regardless; only the cockpit's OWN record of the session is lost.
+          console.warn(`restore: session ${p.id}'s worktree is gone (${p.cwd}) — skipping, not reattached`);
+          continue;
+        }
+        const manifest = readManifest(p.cwd);
+        const driver = new ClaudeAgentDriver(() => this.onDriverChange(session));
+        const session: Session = {
+          id: p.id,
+          goal: p.goal,
+          repo: p.repo,
+          branch: p.branch,
+          baseBranch: p.baseBranch,
+          cwd: p.cwd,
+          baseURL: p.baseURL,
+          createdAt: p.createdAt,
+          driver,
+          manifest,
+          testserverPort: p.testserverPort,
+        };
+        this.sessions.set(p.id, session);
+        driver.start({
+          cwd: p.cwd,
+          model: p.model,
+          baseURL: p.baseURL,
+          resume: p.providerSessionId,
+          seedTranscript: p.transcript,
+          seedStats: {
+            turns: p.turns,
+            inputTokens: p.inputTokens,
+            outputTokens: p.outputTokens,
+            costUsd: p.costUsd,
+            contextWindow: p.contextWindow,
+            contextUsed: p.contextUsed,
+            resultText: p.resultText,
+            finishedAt: p.finishedAt,
+          },
+          systemPromptAppend: WORKER_DIRECTIVE + testserverDirective(p.testserverPort),
+          permissionPolicy: p.permissionPolicy,
+        });
+      } catch (err) {
+        console.error(`restore: failed to reattach session ${p.id}, skipping it (others still attempted):`, err);
+      }
     }
   }
 

@@ -96,11 +96,21 @@ worktree, model, policy, the SDK's resumable session id, transcript) for every s
 `providerSessionId`.
 `SessionManager.restore()` runs once at boot, before `server.listen`, and reattaches each entry
 via `resume: providerSessionId` in the driver's `query()` call — the model-side history reloads,
-so a reattached agent genuinely remembers prior turns. A session whose worktree no longer exists
-on disk is silently skipped. A reattached session always comes back `idle` (an in-flight turn or
-blocked permission can't be replayed); send it a follow-up to continue.
+so a reattached agent genuinely remembers prior turns. It also passes `seedStats` (turns, tokens,
+cost, `resultText`, `finishedAt` — everything the Results page needs) so a reattached session's
+stats/results don't silently reset to zero/empty; `persist()` captures these on every change too.
+A session whose worktree no longer exists on disk is silently skipped (logged via `console.warn`) —
+nothing to reattach into, and no diff to archive to `history/` either (that needs a live worktree).
+Each entry's reattach is wrapped in its own try/catch so one bad entry can't abort the rest of the
+list. A reattached session always comes back `idle` (an in-flight turn or blocked permission can't
+be replayed); send it a follow-up to continue.
 `worktrees/_state.<PORT>.json` is deliberately INSIDE `worktrees/` so a graceful `teardown()` clears it
 along with everything else — see the gotcha below about that not always working on Windows.
+**One-time migration:** if the scoped file doesn't exist yet AND `COCKPIT_PORT` is unset (i.e. this
+really is the default-port instance, not a throwaway test on some other port), `restore()` falls
+back to the pre-scoping `worktrees/_state.json` once, then **deletes** it — a permanent fallback
+would let every brand-new port silently adopt whatever that legacy file had (confirmed the hard way,
+twice: once via the plain fallback, again via a throwaway test instance racing to consume it first).
 
 ## Session history
 

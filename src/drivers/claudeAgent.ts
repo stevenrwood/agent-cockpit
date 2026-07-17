@@ -138,7 +138,17 @@ export class ClaudeAgentDriver implements SessionDriver {
       // operator sends a follow-up ("continue", "what's your status?") to pick
       // back up. Full model-side history is already loaded via `resume` above.
       this.log({ role: 'system', ts: Date.now(), text: '↺ reattached after a cockpit restart — send a message to continue' });
-      this.set({ status: 'idle', model: opts.model, permissionPolicy: this.policy, providerSessionId: opts.resume });
+      // Restore prior telemetry/results too — without this, a reattached session's
+      // turns/cost/resultText silently reset to zero/undefined even though the
+      // work (and its Results page) is real; the card just looks like it never ran.
+      if (opts.seedStats?.outputTokens) this.cumOutput = opts.seedStats.outputTokens;
+      this.set({
+        ...opts.seedStats,
+        status: 'idle',
+        model: opts.model,
+        permissionPolicy: this.policy,
+        providerSessionId: opts.resume,
+      });
     } else if (opts.goal) {
       this.input.push(opts.goal);
       this.log({ role: 'user', ts: Date.now(), text: opts.goal });
