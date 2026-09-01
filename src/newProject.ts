@@ -61,7 +61,14 @@ export function validateName(raw: string): string | null {
 
 async function run(cmd: string, args: string[], cwd?: string): Promise<{ ok: boolean; out: string }> {
   try {
-    const { stdout, stderr } = await exec(cmd, args, { cwd, windowsHide: true, maxBuffer: 8 * 1024 * 1024 });
+    const { stdout, stderr } = await exec(cmd, args, {
+      cwd,
+      windowsHide: true,
+      maxBuffer: 8 * 1024 * 1024,
+      // No credential prompt may ever appear: this runs in a child process with no
+      // console, so a prompt would hang the HTTP request instead of failing.
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    });
     // git writes normal progress ("Cloning into…", "[new branch]") to stderr — it
     // is not an error, so both streams are kept and neither one decides success.
     return { ok: true, out: [stdout, stderr].filter(Boolean).join('').trim() };
@@ -91,15 +98,24 @@ export async function createProject(input: NewProjectInput): Promise<NewProjectR
   if (bad) return fail(bad);
 
   const title = (input.title ?? '').trim() || name;
-  const description = (input.description ?? '').trim();
+  let description = (input.description ?? '').trim();
   const visibility = input.visibility === 'public' ? 'public' : 'private';
   const repoDir = path.join(githubRoot(), name);
   const slug = `${OWNER}/${name}`;
 
   // --- 1. does the repo exist on GitHub? ---
-  const view = await run(GH, ['repo', 'view', slug, '--json', 'name,defaultBranchRef']);
+  const view = await run(GH, ['repo', 'view', slug, '--json', 'name,description,defaultBranchRef']);
   let created = false;
   if (view.ok) {
+    // Adding an EXISTING repo should need nothing but its name: if the operator
+    // left the description blank, the repo already has one worth reusing.
+    if (!description) {
+      try {
+        description = String(JSON.parse(view.out).description ?? '').trim();
+      } catch {
+        /* keep it blank — the onboarding session will write one */
+      }
+    }
     steps.push({ label: `${slug} already exists on GitHub`, ok: true, detail: view.out });
   } else if (/could not resolve to a Repository|Could not resolve|not found/i.test(view.out)) {
     const args = ['repo', 'create', slug, `--${visibility}`];
@@ -125,7 +141,10 @@ export async function createProject(input: NewProjectInput): Promise<NewProjectR
     steps.push({ label: `clone into ${repoDir}`, ok: false, detail: 'directory exists and is not a git repo' });
     return fail(`${repoDir} already exists and is not a git clone — move it aside first`);
   } else {
-    const clone = await run('git', ['clone', `https://github.com/${slug}.git`, repoDir]);
+    // Through gh, not `git clone`: there is no git credential helper configured
+    // here, so a private repo over https would prompt (and hang) — gh injects the
+    // same token it authenticated with.
+    const clone = await run(GH, ['repo', 'clone', slug, repoDir]);
     steps.push({ label: `clone ${slug} → ${repoDir}`, ok: clone.ok, detail: clone.out });
     if (!clone.ok) return fail(`clone failed: ${clone.out}`);
   }
@@ -193,6 +212,14 @@ export function onboardingGoal(p: Project): string {
     `The repo was just created and/or cloned by the cockpit, so the hub manifest (§1) does NOT`,
     `exist yet — create it exactly as the playbook specifies (LF, no BOM, repoDir as \${GITHUB}/${name},`,
     `and do NOT write projectDir).`,
+    ``,
+    `WHERE the work goes: do all of it directly in ${p.repoDir} — the real checkout — NOT in your`,
+    `cockpit worktree. Onboarding is machine/project setup, not feature work: install-turn-hooks`,
+    `writes a gitignored settings.local.json that only has any effect in the real checkout, and the`,
+    `hub manifest lives in the claude-hub repo. So pass ${p.repoDir} as the project root everywhere,`,
+    `commit the tracked files there (§7) and the manifest in claude-hub, and push NEITHER repo.`,
+    `Your own worktree stays empty and clean — that is expected here, and the cockpit's usual rule`,
+    `about committing your worktree does not apply to this one task.`,
     ``,
     `Work through every step in order, including §2 hooks, §2a memory link, §2b workspace, §3 the`,
     `real turn-config.json (not the stub — read the repo and decide what actually counts as source`,
