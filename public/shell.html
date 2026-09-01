@@ -85,6 +85,30 @@
         font-size: 11px; color: var(--idle);
       }
       .picker .p .tag { font-size: 11px; color: var(--ok); font-weight: 700; }
+      .picker .p.new { background: var(--claude-soft); }
+      .picker .p.new b { color: var(--claude-d); }
+
+      /* ---------- new-project form ---------- */
+      .np { padding: 14px 16px; display: none; flex-direction: column; gap: 12px; }
+      .np.show { display: flex; }
+      .np label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #2b3138; }
+      .np input, .np select {
+        font: inherit; color: var(--text); background: #fff;
+        border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px;
+      }
+      .np input:focus, .np select:focus { outline: none; border-color: var(--claude); box-shadow: 0 0 0 3px var(--claude-soft); }
+      .np .hint { font-weight: 400; color: var(--dim); font-size: 11px; }
+      .np .row { display: flex; gap: 8px; align-items: center; }
+      .np .row .grow { flex: 1; }
+      .np button { font: inherit; border-radius: 6px; padding: 8px 14px; cursor: pointer; border: 1px solid var(--border); background: var(--panel2); }
+      .np button.go { background: var(--claude); color: #fff; border: none; font-weight: 700; }
+      .np button.go:disabled { opacity: 0.6; cursor: not-allowed; }
+      .np .log {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px;
+        white-space: pre-wrap; color: var(--dim); background: var(--panel2);
+        border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; max-height: 30vh; overflow: auto;
+      }
+      .np .log.err { color: var(--flash); border-color: var(--flash); }
       .empty { color: var(--dim); text-align: center; padding: 60px 20px; }
       .empty b { display: block; font-size: 16px; color: var(--text); margin-bottom: 6px; }
     </style>
@@ -109,7 +133,33 @@
     </div>
 
     <div class="scrim" id="scrim">
-      <div class="picker" id="picker"><h2>Open a project</h2><div id="plist"></div></div>
+      <div class="picker" id="picker">
+        <h2 id="pickerHead">Open a project</h2>
+        <div id="plist"></div>
+        <form class="np" id="np">
+          <label>Project name <span class="hint">the folder, the GitHub repo and the hub project are all this one name</span>
+            <input id="npName" placeholder="my-project" autocomplete="off" spellcheck="false" required />
+          </label>
+          <label>Title <span class="hint">shown on the tab and the hub roll-up (defaults to the name)</span>
+            <input id="npTitle" placeholder="My Project" autocomplete="off" />
+          </label>
+          <label>Description <span class="hint">one line — goes in the GitHub repo and the hub manifest</span>
+            <input id="npDesc" placeholder="what this project is, in one line" autocomplete="off" />
+          </label>
+          <label>Visibility
+            <select id="npVis">
+              <option value="private">Private</option>
+              <option value="public">Public</option>
+            </select>
+          </label>
+          <div class="log" id="npLog" hidden></div>
+          <div class="row">
+            <button type="submit" class="go" id="npGo">Create + onboard</button>
+            <button type="button" id="npCancel">Cancel</button>
+            <span class="hint grow" id="npStatus"></span>
+          </div>
+        </form>
+      </div>
     </div>
 
     <script>
@@ -215,10 +265,19 @@
       /* ---------------- project picker ---------------- */
       function showPicker(show) {
         scrim.classList.toggle('show', show);
-        if (show) renderPicker();
+        if (show) {
+          showNewForm(false);
+          renderPicker();
+        }
       }
       function renderPicker() {
-        plist.innerHTML = projects.length
+        const addRow = `<div class="p new" data-new="1">
+          <b>＋ Add project…</b>
+          <span class="desc">Create it on GitHub, clone it to %GITHUB%, and onboard it</span>
+        </div>`;
+        plist.innerHTML =
+          addRow +
+          (projects.length
           ? projects
               .map((p) => {
                 const already = open.has(p.id);
@@ -231,15 +290,81 @@
                 </div>`;
               })
               .join('')
-          : '<div class="empty">No projects found. Point COCKPIT_HUB at your claude-hub checkout, or set COCKPIT_REPO for a single-repo cockpit.</div>';
+          : '<div class="empty">No projects found. Point COCKPIT_HUB at your claude-hub checkout, or set COCKPIT_REPO for a single-repo cockpit.</div>');
         plist.querySelectorAll('.p').forEach((el) =>
           el.addEventListener('click', () => {
+            if (el.dataset.new) return showNewForm(true);
             if (el.dataset.off) return; // repo isn't on this machine
             showPicker(false);
             openTab(el.dataset.id);
           }),
         );
       }
+
+      /* ---------------- add a project ---------------- */
+      const np = document.getElementById('np');
+      const npLog = document.getElementById('npLog');
+      const npStatus = document.getElementById('npStatus');
+      const npGo = document.getElementById('npGo');
+
+      function showNewForm(show) {
+        np.classList.toggle('show', show);
+        plist.hidden = show;
+        document.getElementById('pickerHead').textContent = show ? 'Add a project' : 'Open a project';
+        if (show) {
+          npLog.hidden = true;
+          npLog.classList.remove('err');
+          npStatus.textContent = '';
+          npGo.disabled = false;
+          document.getElementById('npName').focus();
+        }
+      }
+      document.getElementById('npCancel').addEventListener('click', () => showNewForm(false));
+
+      np.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = document.getElementById('npName').value.trim();
+        if (!name) return;
+        npGo.disabled = true;
+        npStatus.textContent = 'creating the repo, cloning, and spawning the onboarding session…';
+        npLog.hidden = true;
+        npLog.classList.remove('err');
+
+        let r;
+        try {
+          r = await fetch('/api/projects', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name,
+              title: document.getElementById('npTitle').value.trim(),
+              description: document.getElementById('npDesc').value.trim(),
+              visibility: document.getElementById('npVis').value,
+            }),
+          }).then((x) => x.json());
+        } catch (err) {
+          r = { ok: false, error: String(err), steps: [] };
+        }
+
+        // The step log is the diagnosis when this fails, so show it either way.
+        npLog.hidden = false;
+        npLog.textContent = (r.steps || [])
+          .map((s) => `${s.ok ? '✓' : '✗'} ${s.label}${s.detail ? '\n    ' + s.detail.replace(/\n/g, '\n    ') : ''}`)
+          .join('\n') + (r.error ? `\n\n${r.error}` : '');
+
+        if (!r.ok || !r.project) {
+          npLog.classList.add('err');
+          npStatus.textContent = 'failed — nothing was opened';
+          npGo.disabled = false;
+          return;
+        }
+        // The new project isn't in claude-hub yet (its onboarding session writes
+        // that manifest), so add it to the local list rather than re-fetching.
+        if (!projects.some((p) => p.id === r.project.id)) projects.push(r.project);
+        npStatus.textContent = 'opening the tab…';
+        showPicker(false);
+        openTab(r.project.id);
+      });
 
       document.getElementById('add').addEventListener('click', () => showPicker(true));
       scrim.addEventListener('click', (e) => { if (e.target === scrim) showPicker(false); });

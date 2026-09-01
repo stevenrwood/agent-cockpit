@@ -6,6 +6,7 @@ import { autocorrect } from './autocorrect.js';
 import { renderHelp } from './helpPage.js';
 import { listHistory, readHistoryHtml, type HistoryEntry } from './history.js';
 import { renderHistoryList } from './historyView.js';
+import { createProject, onboardingGoal } from './newProject.js';
 import { listProjects, samePath } from './projects.js';
 import { normalizeShell } from './terminal.js';
 import {
@@ -343,6 +344,42 @@ const server = http.createServer(async (req, res) => {
         listProjects(true).map((p) => ({ ...p, open: isOpen(p.id), sessions: live.get(p.id) ?? 0 })),
       );
       return;
+    }
+
+    // --- stand up a brand-new project: GitHub repo + clone, then onboard it ---
+    if (method === 'POST' && url.pathname === '/api/projects') {
+      const body = await readBody(req);
+      const result = await createProject({
+        name: String(body.name ?? ''),
+        title: body.title,
+        description: body.description,
+        visibility: body.visibility,
+      });
+      if (!result.ok || !result.project) return send(res, 400, result);
+
+      // The playbook itself is run by a session IN the new project — the cockpit
+      // never reimplements it, so it cannot drift from it.
+      let session: string | undefined;
+      const ws = getWorkspace(result.project.id);
+      if (ws && body.onboard !== false) {
+        try {
+          const snap = await ws.manager.create({
+            repo: result.project.repoDir,
+            goal: onboardingGoal(result.project),
+          });
+          session = snap.id;
+          result.steps.push({ label: 'spawned the onboarding session', ok: true, detail: snap.id });
+        } catch (err: any) {
+          // The repo is real and the tab works; only the session failed to start,
+          // so report it as a step instead of failing the whole creation.
+          result.steps.push({
+            label: 'spawn the onboarding session',
+            ok: false,
+            detail: String(err?.message ?? err),
+          });
+        }
+      }
+      return send(res, 201, { ...result, session });
     }
 
     // --- graceful shutdown: teardown every project's worktrees then exit ---

@@ -23,7 +23,7 @@ export interface Project {
   description: string;
   repoDir: string; // OS-native absolute path to the repo itself
   hasRepo: boolean; // repoDir actually exists on disk
-  source: 'hub' | 'fallback';
+  source: 'hub' | 'fallback' | 'pending';
 }
 
 /**
@@ -31,7 +31,7 @@ export interface Project {
  * sets it, otherwise the folder the hub repo sits in. Matching it here keeps
  * `${GITHUB}/x` resolving to the same place both tools agree on.
  */
-function githubRoot(): string {
+export function githubRoot(): string {
   return process.env.GITHUB || path.dirname(path.resolve(HUB_ROOT));
 }
 
@@ -46,7 +46,7 @@ function expandRepoDir(raw: string): string {
 }
 
 /** Safe as both a URL segment and a directory name. */
-function sanitizeId(name: string): string {
+export function sanitizeId(name: string): string {
   return name.replace(/[^A-Za-z0-9._-]/g, '-');
 }
 
@@ -90,6 +90,20 @@ function fallbackProject(): Project {
 let cache: { at: number; list: Project[] } | null = null;
 const TTL_MS = 5000;
 
+// Cockpit-side only, and deliberately in memory: it is a stand-in for a hub
+// manifest that is minutes away, not a second registry to keep in sync. If the
+// cockpit restarts mid-onboarding, restoreAll() synthesizes the project from the
+// onboarding session's own state file instead.
+const pending = new Map<string, Project>();
+
+/** Register a just-created project so it can be opened before the hub lists it. */
+export function addPendingProject(p: Omit<Project, 'source'>): Project {
+  const entry: Project = { ...p, source: 'pending' };
+  pending.set(entry.id, entry);
+  cache = null; // the new project must show up in the very next listing
+  return entry;
+}
+
 export function listProjects(force = false): Project[] {
   if (!force && cache && Date.now() - cache.at < TTL_MS) return cache.list;
   const list: Project[] = [];
@@ -102,6 +116,13 @@ export function listProjects(force = false): Project[] {
     }
   } catch {
     /* no hub on this machine — the fallback below still gives a usable cockpit */
+  }
+  // Projects created through "Add project…" whose hub manifest doesn't exist yet:
+  // the onboarding session writes it (playbook §1), and until it does, this is
+  // what makes the tab openable. Each drops out the moment the hub knows it.
+  for (const [id, p] of pending) {
+    if (list.some((x) => x.id === id)) pending.delete(id);
+    else list.push({ ...p, hasRepo: existsSync(p.repoDir) });
   }
   list.sort((a, b) => a.title.localeCompare(b.title));
   // Guarantee the default project always resolves, hub or no hub.
