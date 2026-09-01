@@ -76,6 +76,11 @@ export function renderHelp(): string {
       <kbd>Ctrl</kbd>+<kbd>Tab</kbd> cycles tabs, <kbd>Ctrl</kbd>+<kbd>1</kbd>..<kbd>9</kbd> jumps
       to one, and a <b>background</b> tab shows a red <b>⚑</b> badge when one of its sessions needs
       a decision.</p>
+    <div class="tip"><b>＋ Add project…</b> (first row of the picker) stands one up from just a name:
+      it creates the GitHub repo if it isn't there, clones it to <code>%GITHUB%\\&lt;name&gt;</code>
+      (or pulls if it is), opens the tab, and spawns a session that works through the hub's
+      <i>onboard a project</i> playbook — manifest, turn hooks, memory link, workspace file,
+      turn-config, verifications and commits. Watch it on the card like any other session.</div>
     <p>Inside a tab there are three parts:</p>
     <ul>
       <li><b>Dispatcher chat</b> (top) — a conversation with your mission-control brain for THIS
