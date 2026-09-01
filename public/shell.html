@@ -243,18 +243,30 @@
 
       document.getElementById('add').addEventListener('click', () => showPicker(true));
       scrim.addEventListener('click', (e) => { if (e.target === scrim) showPicker(false); });
+      // Ctrl+Tab / Ctrl+Shift+Tab cycle tabs; Ctrl+1..9 jump to one.
+      function navKey(key, shift) {
+        const ids = [...open.keys()];
+        if (key === 'Tab' && ids.length > 1) {
+          const i = ids.indexOf(active);
+          activate(ids[(i + (shift ? -1 : 1) + ids.length) % ids.length]);
+        } else if (ids[+key - 1]) {
+          activate(ids[+key - 1]);
+        }
+      }
+
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') showPicker(false);
-        // Ctrl+Tab / Ctrl+Shift+Tab cycle tabs; Ctrl+1..9 jump to one.
-        const ids = [...open.keys()];
-        if (e.ctrlKey && e.key === 'Tab' && ids.length > 1) {
+        if (e.ctrlKey && (e.key === 'Tab' || /^[1-9]$/.test(e.key))) {
           e.preventDefault();
-          const i = ids.indexOf(active);
-          activate(ids[(i + (e.shiftKey ? -1 : 1) + ids.length) % ids.length]);
-        } else if (e.ctrlKey && /^[1-9]$/.test(e.key) && ids[+e.key - 1]) {
-          e.preventDefault();
-          activate(ids[+e.key - 1]);
+          navKey(e.key, e.shiftKey);
         }
+      });
+
+      // Same shortcuts pressed inside a tab: the iframe forwards them up, since a
+      // keydown in the tab's document never reaches this one.
+      window.addEventListener('message', (e) => {
+        if (e.origin !== location.origin || e.data?.cockpit !== 'nav') return;
+        navKey(e.data.key, e.data.shift);
       });
 
       document.getElementById('shutdown').addEventListener('click', async () => {

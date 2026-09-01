@@ -762,6 +762,12 @@
       // Ctrl+` toggles the base terminal; Escape closes it.
       document.addEventListener('keydown', (e) => {
         if (e.ctrlKey && (e.key === '`' || e.code === 'Backquote')) { e.preventDefault(); toggleBaseTerm(); }
+        // The tab strip is in the parent frame, so its shortcuts never reach it while
+        // focus is inside a tab. Forward them up rather than have them silently do nothing.
+        if (B && window.parent !== window && e.ctrlKey && (e.key === 'Tab' || /^[1-9]$/.test(e.key))) {
+          e.preventDefault();
+          window.parent.postMessage({ cockpit: 'nav', key: e.key, shift: e.shiftKey }, location.origin);
+        }
         else if (e.key === 'Escape' && termPanel.classList.contains('open')) { e.preventDefault(); closeTerm(); }
       });
 
