@@ -7,6 +7,11 @@ with token/cost/context telemetry that **flashes red when one needs your input**
 tool-permission gate) — so running many agents is manageable instead of a blur. A
 flyout **terminal** is a keystroke away (Ctrl+`) for the occasional manual command.
 
+The top level is a **full-screen tabbed window**: one tab per project, each tab a complete
+cockpit of its own (its own dispatcher chat, sessions, terminals and merge sequencing).
+Projects come from the **claude-hub** registry, so opening one is a click rather than a
+path to type. See "Projects and tabs" below.
+
 This is idea #3 of a three-part arc (after the WPF UI test server and the behavioral
 log-mining). Both prerequisites are in place; this makes parallelism tolerable.
 
@@ -57,14 +62,38 @@ npm install
 npm start                 # → http://127.0.0.1:8770   (COCKPIT_PORT to change)
 ```
 
-The top area is the **dispatcher chat** (see below). Hit **＋ Spawn session** to drop the
-spawn form, give a goal and a repo path (e.g. `c:\github\ioSender`); the session gets its
-own worktree and appears as a card below. When a card flashes, click **Allow** / **Deny**.
+You land on the tab strip. Hit **＋ Project** to open a claude-hub project in a tab; the
+tab's top area is that project's **dispatcher chat** (see below). Hit **＋ Spawn session**
+to drop the spawn form — the repo is pre-filled with the tab's own project, so you only
+have to give a goal. The session gets its own worktree and appears as a card below. When a
+card flashes, click **Allow** / **Deny**; a **background** tab shows a red ⚑ badge in the
+strip when one of its sessions is waiting on you.
+
+## Projects and tabs
+
+A project is one entry in the claude-hub registry: the cockpit reads
+`<hub>/projects/<Name>/conversations/sessions.json` and takes `config.title`,
+`config.description` and `config.repoDir` (`${GITHUB}` expanded the same way the hub's own
+tooling expands it). Set `COCKPIT_HUB` if your hub checkout isn't at `c:\github\claude-hub`.
+With no hub present, the cockpit still runs as a single-project window over `COCKPIT_REPO`.
+
+Each open tab is an ordinary cockpit UI at `/p/<project>/`, and each has its own everything
+server-side:
+
+- its own sessions and worktrees, under `worktrees/<project>/`
+- its own resume state, at `worktrees/<project>/_state.<PORT>.json`
+- its own dispatcher chat, rooted in that project's repo
+- its own base terminal and merge/integration sequencing
+
+Closing a tab is a **view** action — the project's sessions keep running and the tab comes
+back with them. **Ctrl+Tab** cycles tabs, **Ctrl+1..9** jumps to one, and the browser title
+picks up a ⚑ whenever any tab needs a decision.
 
 ## Dispatcher chat
 
 The default top area is a persistent conversational **dispatcher** session you talk to —
-your mission-control brain (`src/dispatcher.ts`). It runs in the base repo (no worktree),
+your mission-control brain (`src/dispatcher.ts`). One per tab, it runs in that project's own
+repo (no worktree),
 scoped by a custom system prompt to **plan, decompose, and track** work: it drafts crisp
 briefs you paste into **＋ Spawn session**, but it does **not** spawn or drive workers
 itself (conversational-only by design). Its header shows the same telemetry as worker
@@ -131,9 +160,18 @@ anything the manifest buttons don't cover, or for poking around a branch by hand
 
 ## HTTP API
 
+Every session/chat/terminal route below is scoped to one project and lives under
+`/p/<project>/…`. The unprefixed form still works and addresses the **default** project
+(`COCKPIT_REPO`, or the first project found), which is what the `curl` checks in this README
+exercise.
+
 | Method | Path | Body | Purpose |
 |---|---|---|---|
-| GET | `/` | — | Cockpit UI |
+| GET | `/` | — | The tabbed shell |
+| GET | `/api/projects` | — | Projects available to open, each with `{repoDir, open, sessions}` |
+| GET | `/p/:project/` | — | One project's cockpit UI |
+| GET | `/p/:project/api/project` | — | What that tab is bound to |
+| GET | `/p/:project/history` | — | That project's slice of the session archive |
 | GET | `/api/state` | — | Snapshot of all sessions |
 | GET | `/api/events` | — | SSE stream of snapshots |
 | POST | `/api/sessions` | `{repo, goal, model?, baseURL?, apiKey?, permissionMode?}` | Spawn a session |
@@ -201,10 +239,12 @@ the editor releases it.
 ## Restart survival (shipped)
 
 A **crash or `taskkill`/`Stop-Process`** (anything that skips graceful teardown) does not lose
-your sessions. Every change writes a small `worktrees/_state.<PORT>.json` snapshot (goal, worktree
+your sessions. Every change writes a small `worktrees/<project>/_state.<PORT>.json` snapshot (goal, worktree
 path, model, permission policy, the Claude Agent SDK's own resumable session id, and the
 visible transcript) for every session that has one. On the next `npm start`, the server
-**reattaches** to each one before it starts listening — same worktree, same branch, and,
+**reattaches** to each one — across every project that has any — before it starts listening;
+the shell then auto-opens a tab for each, since those sessions are live and may be waiting on
+you. Same worktree, same branch, and,
 because the SDK's `resume` loads the model-side conversation history, the agent genuinely
 remembers what it was doing (verified: asked a reattached session what its last shell command
 was, and it answered correctly from before the crash).
@@ -214,10 +254,14 @@ permission decision) — there's no way to replay an in-flight tool call after t
 held its promise is gone. A reattached session always comes back **idle**; send it a follow-up
 ("continue", "what's your status?") to pick back up.
 
-`worktrees/_state.<PORT>.json` lives *inside* `worktrees/` on purpose: a **graceful** shutdown
-(`⏻ Shutdown` / Ctrl+C) removes the whole directory as part of normal teardown, which correctly
-clears it too — a clean shutdown means there's nothing left to resume. Only a shutdown that
-skips teardown leaves the file behind for the next boot to find.
+The file lives *inside* the project's own `worktrees/<project>/` directory on purpose: a
+**graceful** shutdown (`⏻ Shutdown` / Ctrl+C) removes that directory as part of normal
+teardown, which correctly clears it too — a clean shutdown means there's nothing left to
+resume. Only a shutdown that skips teardown leaves the file behind for the next boot to find.
+The name is scoped by **port and project**: the port keeps two cockpit instances from
+adopting each other's live sessions, and the project keeps one tab's teardown from deleting
+every other tab's worktrees. A pre-tabs state file at the root of `worktrees/` is migrated
+once — each session filed under the project whose repo it ran in — and then consumed.
 
 ## Session history (shipped)
 

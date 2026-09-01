@@ -70,9 +70,16 @@ export function renderHelp(): string {
 
   <section id="overview">
     <h2>Overview</h2>
-    <p>The cockpit has three parts:</p>
+    <p>The cockpit is a <b>tabbed window</b>: one tab per project, each tab a complete cockpit of
+      its own. <span class="pill">＋ Project</span> opens a claude-hub project in a new tab; closing
+      a tab only hides it — that project's sessions keep running and come back with the tab.
+      <kbd>Ctrl</kbd>+<kbd>Tab</kbd> cycles tabs, <kbd>Ctrl</kbd>+<kbd>1</kbd>..<kbd>9</kbd> jumps
+      to one, and a <b>background</b> tab shows a red <b>⚑</b> badge when one of its sessions needs
+      a decision.</p>
+    <p>Inside a tab there are three parts:</p>
     <ul>
-      <li><b>Dispatcher chat</b> (top) — a conversation with your mission-control brain. Plan here.</li>
+      <li><b>Dispatcher chat</b> (top) — a conversation with your mission-control brain for THIS
+        project. Plan here.</li>
       <li><b>Worker cards</b> (below) — one card per Claude session, each in its own git <b>worktree</b>
         (isolated branch + working dir), with live telemetry that <span class="pill r">flashes</span>
         when it needs a permission decision.</li>
@@ -84,8 +91,8 @@ export function renderHelp(): string {
 
   <section id="chat">
     <h2>Dispatcher chat</h2>
-    <p>A single persistent session you converse with — it runs in the base repo (no worktree) and can
-      read the repo to answer questions. Its header shows the same stats as worker cards: status, turns,
+    <p>A persistent session you converse with, one per project tab — it runs in that project's own
+      repo (no worktree) and can read it to answer questions. Its header shows the same stats as worker cards: status, turns,
       tokens, cost, model, and a context meter.</p>
     <h3>It stays fast automatically</h3>
     <p>It's <b>one logical permanent session</b>, but when its context passes ~80% it silently
@@ -123,8 +130,9 @@ export function renderHelp(): string {
     <p><span class="pill">＋ Spawn session</span> drops a form (and hides the chat until you submit):</p>
     <ul>
       <li><b>Goal / instructions</b> — the full brief the session starts with. Paste what the dispatcher drafted.</li>
-      <li><b>Repo path</b> — OS-native form (e.g. <code>c:\\github\\ioSender</code>). It gets a fresh
-        worktree on branch <code>cockpit/&lt;id&gt;</code> off the repo's current HEAD.</li>
+      <li><b>Repo path</b> — pre-filled with this tab's project; override in OS-native form (e.g.
+        <code>c:\\github\\ioSender</code>). It gets a fresh worktree on branch
+        <code>cockpit/&lt;id&gt;</code> off the repo's current HEAD.</li>
       <li><b>Model</b> — Default (inherits) or pick Opus / Sonnet / Haiku / Fable.</li>
       <li><b>Permissions</b> — how much the cockpit auto-approves (changeable live on the card):
         <ul>
