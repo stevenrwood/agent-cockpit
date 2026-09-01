@@ -15,8 +15,8 @@ function fmtDate(ms?: number): string {
   return new Date(ms).toLocaleString();
 }
 
-/** Durable list of every archived session — outlives the live cockpit registry. */
-export function renderHistoryList(entries: HistoryEntry[]): string {
+/** Durable list of archived sessions — outlives the live cockpit registry. */
+export function renderHistoryList(entries: HistoryEntry[], projectTitle?: string): string {
   const rows = entries.length
     ? entries
         .map((e) => {
@@ -36,7 +36,7 @@ export function renderHistoryList(entries: HistoryEntry[]): string {
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"/>
-<title>Session History — Agent Cockpit</title>
+<title>Session History${projectTitle ? ' — ' + esc(projectTitle) : ''} — Agent Cockpit</title>
 <style>
   :root { --bg:#f5f6f8; --panel:#fff; --border:#d0d7de; --text:#000; --dim:#2b2f33;
           --ok:#1a7f37; --err:#cf222e; --other:#6e7781; --claude:#d97757; }
@@ -61,7 +61,7 @@ export function renderHistoryList(entries: HistoryEntry[]): string {
   .empty { text-align:center; color:var(--dim); padding:32px; }
 </style></head>
 <body><div class="wrap">
-  <h1>🗂 Session History</h1>
+  <h1>🗂 Session History${projectTitle ? ' · ' + esc(projectTitle) : ''}</h1>
   <div class="sub">Every session archived when it's Removed or the cockpit shuts down while it's still live — this list survives cockpit restarts, unlike the live cards. ${entries.length} record${entries.length === 1 ? '' : 's'}.</div>
   <table>
     <thead><tr><th>Finished</th><th>Goal</th><th>Repo · branch</th><th>Model</th><th>Turns</th><th>Cost</th><th>Status</th></tr></thead>

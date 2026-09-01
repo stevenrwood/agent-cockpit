@@ -1,8 +1,10 @@
 import { ClaudeAgentDriver } from './drivers/claudeAgent.js';
 import type { ChatEntry, DriverState } from './types.js';
 
-// The base repo the dispatcher (and terminal) work in. The dispatcher is
-// conversational — it reads/plans in this tree but spawns no worktree.
+// The DEFAULT project's repo: what the fallback project resolves to when
+// claude-hub isn't present, and the cwd a Terminal falls back to when none is
+// given. Each Dispatcher is told which repo it works in (one per project tab);
+// it is conversational, so it reads/plans in that tree but spawns no worktree.
 export const BASE_REPO = process.env.COCKPIT_REPO ?? 'c:\\github\\ioSender';
 
 // Reset the underlying model context once it crosses this fraction of the
@@ -30,7 +32,8 @@ export class Dispatcher {
   private resetting = false;
   private model?: string;
 
-  constructor(private onChange: () => void, model?: string) {
+  /** `repo` is the project's own checkout — the tree this chat reads and plans in. */
+  constructor(private repo: string, private onChange: () => void, model?: string, private projectTitle?: string) {
     this.model = model;
     this.driver = this.spawn();
   }
@@ -41,7 +44,7 @@ export class Dispatcher {
     // which reads this.driver. Without this, the first tick hits an undefined driver.
     this.driver = d;
     d.start({
-      cwd: BASE_REPO,
+      cwd: this.repo,
       model: this.model,
       primeText,
       permissionMode: 'default',
@@ -49,9 +52,18 @@ export class Dispatcher {
       permissionPolicy: 'bypass',
       // A custom system prompt (not the claude_code preset) keeps it lean and on-role.
       // (systemPrompt is threaded through in the driver's query options.)
-      systemPrompt: DISPATCHER_SYSTEM,
+      systemPrompt: DISPATCHER_SYSTEM + this.projectLine(),
     });
     return d;
+  }
+
+  // Tells the chat which project's tab it is — otherwise every tab's dispatcher
+  // reads identically and the operator can't tell them apart in a transcript.
+  private projectLine(): string {
+    return (
+      `\n\nYou are the dispatcher for the project ${this.projectTitle ?? this.repo}, ` +
+      `whose repository is at ${this.repo}. Sessions you propose run in worktrees of that repo.`
+    );
   }
 
   private handleChange() {

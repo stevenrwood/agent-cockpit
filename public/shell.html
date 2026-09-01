@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agent Cockpit</title>
+    <style>
+      :root {
+        --bg: #f5f6f8; --panel: #ffffff; --panel2: #eef1f4; --border: #d0d7de;
+        --text: #000000; --dim: #2b2f33; --ok: #1a7f37; --flash: #cf222e; --idle: #6e7781;
+        --claude: #d97757; --claude-d: #c2603f; --claude-soft: rgba(217, 119, 87, 0.16);
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0; background: var(--bg); color: var(--text); overflow: hidden;
+        font: 14px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif;
+        display: flex; flex-direction: column;
+      }
+
+      /* ---------- tab strip ---------- */
+      .strip {
+        display: flex; align-items: stretch; gap: 6px; padding: 6px 10px 0;
+        background: var(--panel); border-bottom: 2px solid var(--claude); flex: 0 0 auto;
+      }
+      .brand {
+        display: flex; align-items: center; gap: 6px; padding: 0 10px 6px 4px;
+        font-size: 14px; font-weight: 700; letter-spacing: 0.5px; color: var(--claude-d);
+      }
+      .brand .glyph { color: var(--claude); font-size: 16px; }
+      .tabs { display: flex; align-items: stretch; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; }
+      .tab {
+        display: flex; align-items: center; gap: 8px; max-width: 260px; padding: 6px 10px;
+        border: 1px solid var(--border); border-bottom: none; border-radius: 8px 8px 0 0;
+        background: var(--panel2); color: var(--dim); cursor: pointer; white-space: nowrap;
+        position: relative; bottom: -1px;
+      }
+      .tab:hover { filter: brightness(0.97); }
+      .tab.active { background: var(--panel); color: var(--text); font-weight: 600; border-bottom: 1px solid var(--panel); }
+      .tab .name { overflow: hidden; text-overflow: ellipsis; }
+      .tab .x { color: var(--idle); font-size: 12px; padding: 0 2px; border-radius: 4px; }
+      .tab .x:hover { background: var(--border); color: var(--text); }
+      /* live counters: how many sessions, and whether one is blocked on the operator */
+      .tab .n {
+        font-size: 11px; font-weight: 700; color: var(--dim); background: var(--border);
+        border-radius: 9px; padding: 0 6px;
+      }
+      .tab.flash .n { background: var(--flash); color: #fff; animation: pulse 1s ease-in-out infinite; }
+      .tab.flash { border-color: var(--flash); }
+      @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+      .strip .add, .strip .act {
+        align-self: center; margin-bottom: 6px; background: var(--panel2); color: var(--text);
+        border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; cursor: pointer; font: inherit;
+      }
+      .strip .add { background: var(--claude); color: #fff; border: none; font-weight: 700; }
+      .strip .add:hover { background: var(--claude-d); }
+      .strip .act:hover { filter: brightness(0.97); }
+      .strip .right { display: flex; gap: 6px; align-items: center; padding-left: 8px; }
+      a.act { text-decoration: none; }
+
+      /* ---------- tab bodies ---------- */
+      .bodies { flex: 1; position: relative; min-height: 0; }
+      .bodies iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
+
+      /* ---------- project picker ---------- */
+      .scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); display: none; z-index: 50; }
+      .scrim.show { display: block; }
+      .picker {
+        position: absolute; top: 52px; left: 50%; transform: translateX(-50%);
+        width: min(680px, 92vw); max-height: 76vh; overflow: auto; background: var(--panel);
+        border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+      }
+      .picker h2 { margin: 0; padding: 14px 16px; font-size: 13px; text-transform: uppercase;
+        letter-spacing: 0.5px; color: var(--claude-d); border-bottom: 1px solid var(--border); }
+      .picker .p {
+        display: flex; align-items: baseline; gap: 10px; padding: 11px 16px;
+        border-bottom: 1px solid var(--border); cursor: pointer;
+      }
+      .picker .p:hover { background: var(--claude-soft); }
+      .picker .p.disabled { cursor: not-allowed; opacity: 0.55; }
+      .picker .p b { font-size: 14px; }
+      .picker .p .desc { color: var(--dim); font-size: 12px; flex: 1; }
+      .picker .p .path {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px; color: var(--idle);
+      }
+      .picker .p .tag { font-size: 11px; color: var(--ok); font-weight: 700; }
+      .empty { color: var(--dim); text-align: center; padding: 60px 20px; }
+      .empty b { display: block; font-size: 16px; color: var(--text); margin-bottom: 6px; }
+    </style>
+  </head>
+  <body>
+    <div class="strip">
+      <div class="brand"><span class="glyph">⌁</span> AGENT COCKPIT</div>
+      <div class="tabs" id="tabs"></div>
+      <button class="add" id="add" title="Open a claude-hub project in a new tab">＋ Project</button>
+      <div class="right">
+        <a class="act" id="help" href="/help" target="_blank" rel="noopener">? Help</a>
+        <button class="act" id="shutdown" title="Tear down every project's worktrees (branches kept) and stop the server">⏻ Shutdown</button>
+      </div>
+    </div>
+
+    <div class="bodies" id="bodies">
+      <div class="empty" id="emptyState">
+        <b>No project open</b>
+        Open a claude-hub project with ＋ Project — each one gets its own tab, with its own
+        dispatcher chat, sessions, terminal and merge sequencing.
+      </div>
+    </div>
+
+    <div class="scrim" id="scrim">
+      <div class="picker" id="picker"><h2>Open a project</h2><div id="plist"></div></div>
+    </div>
+
+    <script>
+      // The shell owns only the tab strip. Each tab is the ordinary cockpit UI in
+      // an iframe at /p/<project>/ — one project's sessions, chat and terminal —
+      // so nothing here duplicates what that page already does.
+      const TABS_KEY = 'cockpit.openTabs';
+      const ACTIVE_KEY = 'cockpit.activeTab';
+      const tabsEl = document.getElementById('tabs');
+      const bodies = document.getElementById('bodies');
+      const emptyState = document.getElementById('emptyState');
+      const scrim = document.getElementById('scrim');
+      const plist = document.getElementById('plist');
+
+      let projects = []; // from /api/projects
+      const open = new Map(); // id -> { frame, tab, ev, live: {sessions, flash} }
+      let active = null;
+
+      function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+      const titleOf = (id) => (projects.find((p) => p.id === id) || {}).title || id;
+
+      function persist() {
+        localStorage.setItem(TABS_KEY, JSON.stringify([...open.keys()]));
+        if (active) localStorage.setItem(ACTIVE_KEY, active);
+      }
+
+      function openTab(id) {
+        if (open.has(id)) return activate(id);
+
+        const tab = document.createElement('div');
+        tab.className = 'tab';
+        tab.innerHTML = `<span class="name">${esc(titleOf(id))}</span><span class="n" hidden>0</span><span class="x" title="Close tab (sessions keep running)">✕</span>`;
+        tab.addEventListener('click', (e) => {
+          if (e.target.classList.contains('x')) closeTab(id);
+          else activate(id);
+        });
+        tabsEl.appendChild(tab);
+
+        // The tab's whole UI. Loaded once and kept alive when hidden, so switching
+        // tabs never drops its SSE streams, terminal scrollback or in-progress text.
+        const frame = document.createElement('iframe');
+        frame.src = '/p/' + encodeURIComponent(id) + '/';
+        frame.title = titleOf(id);
+        bodies.appendChild(frame);
+
+        open.set(id, { tab, frame, ev: watch(id, tab) });
+        emptyState.hidden = true;
+        activate(id);
+      }
+
+      /**
+       * A hidden tab must still be able to shout: the cockpit's whole point is the
+       * flash when a session is blocked on a permission decision. The shell keeps
+       * its own lightweight SSE per open tab just for the strip's counters.
+       */
+      function watch(id, tab) {
+        const ev = new EventSource('/p/' + encodeURIComponent(id) + '/api/events');
+        ev.onmessage = (m) => {
+          let snaps = [];
+          try { snaps = JSON.parse(m.data); } catch { return; }
+          const blocked = snaps.filter((s) => s.status === 'awaiting-input').length;
+          const busy = snaps.filter((s) => s.status === 'running' || s.status === 'starting').length;
+          const n = tab.querySelector('.n');
+          n.hidden = snaps.length === 0;
+          n.textContent = blocked ? '⚑ ' + blocked : String(snaps.length);
+          n.title = `${snaps.length} session(s)${busy ? ', ' + busy + ' running' : ''}${blocked ? ', ' + blocked + ' waiting on you' : ''}`;
+          tab.classList.toggle('flash', blocked > 0);
+          document.title = anyBlocked() ? '⚑ Agent Cockpit' : 'Agent Cockpit';
+        };
+        ev.onerror = () => {};
+        return ev;
+      }
+
+      const anyBlocked = () => [...open.values()].some((t) => t.tab.classList.contains('flash'));
+
+      function activate(id) {
+        active = id;
+        for (const [k, t] of open) {
+          t.tab.classList.toggle('active', k === id);
+          t.frame.hidden = k !== id;
+        }
+        persist();
+      }
+
+      function closeTab(id) {
+        const t = open.get(id);
+        if (!t) return;
+        // Closing a tab is a VIEW action — the project's sessions, worktrees and
+        // chat all keep running server-side; reopening the tab shows them again.
+        t.ev.close();
+        t.tab.remove();
+        t.frame.remove();
+        open.delete(id);
+        if (active === id) {
+          const next = [...open.keys()][0];
+          active = null;
+          if (next) activate(next);
+        }
+        emptyState.hidden = open.size > 0;
+        persist();
+      }
+
+      /* ---------------- project picker ---------------- */
+      function showPicker(show) {
+        scrim.classList.toggle('show', show);
+        if (show) renderPicker();
+      }
+      function renderPicker() {
+        plist.innerHTML = projects.length
+          ? projects
+              .map((p) => {
+                const already = open.has(p.id);
+                const cls = 'p' + (p.hasRepo ? '' : ' disabled');
+                const tag = already ? '<span class="tag">open</span>' : p.hasRepo ? '' : '<span class="tag" style="color:var(--flash)">missing</span>';
+                return `<div class="${cls}" data-id="${esc(p.id)}" ${p.hasRepo ? '' : 'data-off="1"'}>
+                  <b>${esc(p.title)}</b>
+                  <span class="desc">${esc(p.description)}</span>
+                  <span class="path">${esc(p.repoDir)}</span>${tag}
+                </div>`;
+              })
+              .join('')
+          : '<div class="empty">No projects found. Point COCKPIT_HUB at your claude-hub checkout, or set COCKPIT_REPO for a single-repo cockpit.</div>';
+        plist.querySelectorAll('.p').forEach((el) =>
+          el.addEventListener('click', () => {
+            if (el.dataset.off) return; // repo isn't on this machine
+            showPicker(false);
+            openTab(el.dataset.id);
+          }),
+        );
+      }
+
+      document.getElementById('add').addEventListener('click', () => showPicker(true));
+      scrim.addEventListener('click', (e) => { if (e.target === scrim) showPicker(false); });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') showPicker(false);
+        // Ctrl+Tab / Ctrl+Shift+Tab cycle tabs; Ctrl+1..9 jump to one.
+        const ids = [...open.keys()];
+        if (e.ctrlKey && e.key === 'Tab' && ids.length > 1) {
+          e.preventDefault();
+          const i = ids.indexOf(active);
+          activate(ids[(i + (e.shiftKey ? -1 : 1) + ids.length) % ids.length]);
+        } else if (e.ctrlKey && /^[1-9]$/.test(e.key) && ids[+e.key - 1]) {
+          e.preventDefault();
+          activate(ids[+e.key - 1]);
+        }
+      });
+
+      document.getElementById('shutdown').addEventListener('click', async () => {
+        if (!confirm('Tear down every project\'s cockpit worktrees (branches are kept) and stop the server?')) return;
+        await fetch('/api/shutdown', { method: 'POST' }).catch(() => {});
+        document.body.innerHTML = '<p style="padding:40px;color:#57606a">Cockpit shut down. Worktrees removed; branches kept.</p>';
+      });
+
+      /* ---------------- boot ---------------- */
+      (async () => {
+        projects = await fetch('/api/projects').then((r) => r.json()).catch(() => []);
+        const known = new Set(projects.map((p) => p.id));
+        let want = [];
+        try { want = JSON.parse(localStorage.getItem(TABS_KEY) || '[]'); } catch { want = []; }
+        // Anything the server reattached after a crash gets a tab whether or not it
+        // was open last time — those sessions are live and may be waiting on you.
+        for (const p of projects) if (p.sessions > 0 && !want.includes(p.id)) want.push(p.id);
+        for (const id of want) if (known.has(id)) openTab(id);
+        const last = localStorage.getItem(ACTIVE_KEY);
+        if (last && open.has(last)) activate(last);
+        if (!open.size) showPicker(true);
+      })();
+    </script>
+  </body>
+</html>

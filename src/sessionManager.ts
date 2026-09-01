@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ClaudeAgentDriver } from './drivers/claudeAgent.js';
@@ -12,21 +12,25 @@ import type { ChatEntry, MergeStatus, PermissionDecision, RepoManifest, SessionD
 
 const exec = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
-const WORKTREES_DIR = path.resolve(here, '..', 'worktrees');
-// Lives INSIDE worktrees/ on purpose: a graceful shutdown (teardown()) rmSync's
-// the whole directory, which correctly wipes this too — "cleanly shut down"
-// means nothing left to resume. A crash/force-kill never reaches teardown, so
-// the file survives and the next boot restores from it.
-// Scoped by COCKPIT_PORT: without this, a second cockpit instance on a different
-// port (e.g. a throwaway test run) silently reattaches to the FIRST instance's
-// live sessions on boot — same real worktree, same real git branch, two
-// independent drivers both believing they own it. Confirmed the hard way.
-const STATE_FILE = path.join(WORKTREES_DIR, `_state.${process.env.COCKPIT_PORT ?? 8770}.json`);
-// Pre-port-scoping legacy path. restore() falls back to this once if the scoped
-// file doesn't exist yet, so upgrading to the scoped scheme doesn't silently
-// strand whatever a prior unscoped run had already persisted (found the hard
-// way: a real live session's record was orphaned by this exact transition).
-const LEGACY_STATE_FILE = path.join(WORKTREES_DIR, '_state.json');
+export const WORKTREES_ROOT = path.resolve(here, '..', 'worktrees');
+export const STATE_BASENAME = `_state.${process.env.COCKPIT_PORT ?? 8770}.json`;
+/** Every worktree + the state file for ONE project's cockpit. */
+export function projectDir(projectId: string): string {
+  return path.join(WORKTREES_ROOT, projectId);
+}
+// The state file lives INSIDE the project's worktree dir on purpose: a graceful
+// shutdown (teardown()) rmSync's that whole directory, which correctly wipes
+// this too — "cleanly shut down" means nothing left to resume. A crash/force-kill
+// never reaches teardown, so the file survives and the next boot restores from it.
+// Scoped by COCKPIT_PORT *and* project: without the port, a second cockpit
+// instance on a different port (e.g. a throwaway test run) silently reattaches to
+// the FIRST instance's live sessions on boot — same real worktree, same real git
+// branch, two independent drivers both believing they own it (confirmed the hard
+// way). Without the project, one project's teardown would wipe every other
+// project's worktrees along with its own.
+export function stateFileFor(projectId: string): string {
+  return path.join(projectDir(projectId), STATE_BASENAME);
+}
 
 interface Session {
   id: string;
@@ -45,7 +49,7 @@ interface Session {
   manifest?: RepoManifest; // read once at spawn time from the worktree's .cockpit.json
 }
 
-/** What gets written to STATE_FILE — just enough to reattach after a restart. */
+/** What gets written to the state file — just enough to reattach after a restart. */
 interface PersistedSession {
   id: string;
   goal: string;
@@ -124,6 +128,18 @@ export class SessionManager {
   private sessions = new Map<string, Session>();
   private listeners = new Set<() => void>();
   private counter = 0;
+  private readonly dir: string; // worktrees/<project>/ — this project's alone
+  private readonly stateFile: string;
+
+  /**
+   * One manager per project tab. `projectId` scopes both the worktrees this
+   * manager creates and the state file it resumes from, so two open tabs never
+   * share (or tear down) each other's worktrees.
+   */
+  constructor(private readonly projectId: string) {
+    this.dir = projectDir(projectId);
+    this.stateFile = stateFileFor(projectId);
+  }
 
   onChange(cb: () => void): () => void {
     this.listeners.add(cb);
@@ -141,7 +157,7 @@ export class SessionManager {
   // rather than debounce.
   private persist(): void {
     try {
-      mkdirSync(WORKTREES_DIR, { recursive: true });
+      mkdirSync(this.dir, { recursive: true });
       const entries: PersistedSession[] = [];
       for (const s of this.sessions.values()) {
         const st = s.driver.getState();
@@ -170,7 +186,7 @@ export class SessionManager {
           finishedAt: st.finishedAt,
         });
       }
-      writeFileSync(STATE_FILE, JSON.stringify({ counter: this.counter, sessions: entries }), 'utf8');
+      writeFileSync(this.stateFile, JSON.stringify({ counter: this.counter, sessions: entries }), 'utf8');
     } catch {
       /* best-effort — a failed write just means a crash won't resume that session */
     }
@@ -185,30 +201,9 @@ export class SessionManager {
   restore(): void {
     let data: { counter?: number; sessions?: PersistedSession[] };
     try {
-      data = JSON.parse(readFileSync(STATE_FILE, 'utf8'));
+      data = JSON.parse(readFileSync(this.stateFile, 'utf8'));
     } catch {
-      // Only migrate on the true default port (COCKPIT_PORT unset). A throwaway
-      // instance on an explicit alternate port has no business touching the
-      // legacy file at all — restricting it this way, not just the delete-after-
-      // read below, closes the race where a test instance boots first and steals
-      // the real default-port instance's not-yet-migrated data outright.
-      if (process.env.COCKPIT_PORT) return;
-      try {
-        data = JSON.parse(readFileSync(LEGACY_STATE_FILE, 'utf8'));
-        // Consume it: a ONE-TIME migration, not a permanent fallback. Left in
-        // place, EVERY brand-new port (which never has its own scoped file yet)
-        // would adopt it forever — reintroducing the exact cross-instance
-        // leakage the scoped filename was meant to fix, just via this path
-        // instead. Confirmed the hard way: a second throwaway test instance on
-        // a never-used port picked up the user's real live session again.
-        try {
-          unlinkSync(LEGACY_STATE_FILE);
-        } catch {
-          /* best-effort; worst case it gets re-migrated (harmlessly) next boot */
-        }
-      } catch {
-        return; // no prior state at all — normal on a fresh checkout or after a clean teardown
-      }
+      return; // no prior state for this project — normal on a fresh boot or after a clean teardown
     }
     this.counter = Math.max(this.counter, data.counter ?? 0);
     for (const p of data.sessions ?? []) {
@@ -326,7 +321,7 @@ export class SessionManager {
   private async archive(s: Session): Promise<void> {
     try {
       const { status, patch } = await g.resultsDiff(s.cwd, s.baseBranch);
-      recordSession(this.snapshotOf(s), status, patch);
+      recordSession(this.snapshotOf(s), status, patch, this.projectId);
     } catch {
       /* best-effort — a failed archive isn't fatal, the branch is still the source of truth */
     }
@@ -340,8 +335,8 @@ export class SessionManager {
 
     const id = `s${++this.counter}-${Date.now().toString(36)}`;
     const branch = `cockpit/${id}`;
-    const cwd = path.join(WORKTREES_DIR, id);
-    mkdirSync(WORKTREES_DIR, { recursive: true });
+    const cwd = path.join(this.dir, id);
+    mkdirSync(this.dir, { recursive: true });
 
     // The base branch this session will merge back into = the repo's HEAD branch
     // at spawn time.
@@ -493,8 +488,8 @@ export class SessionManager {
     let wtPath = await g.findWorktreeForBranch(repo, branch);
     if (!wtPath) {
       const safe = key.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 60);
-      wtPath = path.join(WORKTREES_DIR, '_int', safe);
-      mkdirSync(path.join(WORKTREES_DIR, '_int'), { recursive: true });
+      wtPath = path.join(this.dir, '_int', safe);
+      mkdirSync(path.join(this.dir, '_int'), { recursive: true });
       if (await g.refExists(repo, branch)) {
         await exec('git', ['-C', repo, 'worktree', 'add', wtPath, branch]);
       } else {
@@ -628,7 +623,7 @@ export class SessionManager {
     // Everything under worktrees/ is cockpit-owned and now unregistered from git;
     // remove the empty directory shells git leaves behind.
     try {
-      rmSync(WORKTREES_DIR, { recursive: true, force: true });
+      rmSync(this.dir, { recursive: true, force: true });
     } catch {
       // A stray locked file (e.g. a leftover process holding a handle inside
       // some OTHER worktree) can abort the whole recursive delete. Clear the
@@ -636,7 +631,7 @@ export class SessionManager {
       // leave a resumable session behind for the next boot's restore() to
       // reattach to, even if the directory cleanup itself is incomplete.
       try {
-        writeFileSync(STATE_FILE, JSON.stringify({ counter: this.counter, sessions: [] }), 'utf8');
+        writeFileSync(this.stateFile, JSON.stringify({ counter: this.counter, sessions: [] }), 'utf8');
       } catch {
         /* ignore */
       }

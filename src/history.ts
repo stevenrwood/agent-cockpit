@@ -9,6 +9,7 @@ const HISTORY_DIR = path.resolve(here, '..', 'history');
 
 export interface HistoryEntry {
   id: string;
+  project?: string; // the cockpit project (tab) this session ran under; absent on pre-tabs records
   goal: string;
   repo: string;
   branch: string;
@@ -40,11 +41,12 @@ function idPath(id: string, ext: 'json' | 'html'): string {
  * teardown/shutdown). Called right before the worktree that the diff is
  * computed from goes away. Idempotent: re-recording the same id overwrites.
  */
-export function recordSession(snap: SessionSnapshot, diffStatus: string, diffPatch: string): void {
+export function recordSession(snap: SessionSnapshot, diffStatus: string, diffPatch: string, project?: string): void {
   try {
     mkdirSync(HISTORY_DIR, { recursive: true });
     const entry: HistoryEntry = {
       id: snap.id,
+      project,
       goal: snap.goal,
       repo: snap.repo,
       branch: snap.branch,
@@ -69,7 +71,12 @@ export function recordSession(snap: SessionSnapshot, diffStatus: string, diffPat
   }
 }
 
-export function listHistory(): HistoryEntry[] {
+/**
+ * Every archived session, newest first. `match` narrows it to one project's
+ * records — the archive itself stays a single flat directory (it must outlive
+ * any particular project list), so filtering happens on read.
+ */
+export function listHistory(match?: (e: HistoryEntry) => boolean): HistoryEntry[] {
   try {
     return readdirSync(HISTORY_DIR)
       .filter((f) => f.endsWith('.json'))
@@ -80,7 +87,7 @@ export function listHistory(): HistoryEntry[] {
           return null;
         }
       })
-      .filter((e): e is HistoryEntry => !!e)
+      .filter((e): e is HistoryEntry => !!e && (!match || match(e)))
       .sort((a, b) => (b.finishedAt ?? b.recordedAt) - (a.finishedAt ?? a.recordedAt));
   } catch {
     return []; // no history/ yet — nothing archived

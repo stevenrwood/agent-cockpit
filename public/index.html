@@ -336,6 +336,12 @@
     </aside>
 
     <script>
+      // Which project's cockpit this is. The page is served at /p/<project>/ inside
+      // the shell's tab, so every cockpit URL below is prefixed with B; served bare
+      // (no /p/ segment) it stays empty and the server routes to the default project.
+      const B = (location.pathname.match(/^\/p\/([^/]+)/) || ['', ''])[1]
+        ? '/p/' + (location.pathname.match(/^\/p\/([^/]+)/) || ['', ''])[1]
+        : '';
       const grid = document.getElementById('grid');
       const empty = document.getElementById('empty');
       const count = document.getElementById('count');
@@ -365,9 +371,27 @@
       spawnToggle.addEventListener('click', () => showForm(newForm.style.display === 'none'));
       document.getElementById('spawnCancel').addEventListener('click', () => showForm(false));
 
-      const DEFAULT_REPO = 'c:\\github\\ioSender';
+      // Which repo a new session is cut from. Each tab is one project, so the
+      // remembered value is keyed BY project — localStorage is per-origin, not
+      // per-iframe, so a shared key would leak one tab's repo into every other.
+      const REPO_KEY = 'cockpit.lastRepo' + (B ? '.' + B.slice(3) : '');
+      let DEFAULT_REPO = 'c:\\github\\ioSender';
       const repoInput = document.querySelector('input[name="repo"]');
-      repoInput.value = localStorage.getItem('cockpit.lastRepo') || DEFAULT_REPO;
+      repoInput.value = localStorage.getItem(REPO_KEY) || DEFAULT_REPO;
+
+      // What this tab is bound to: names the header and supplies the default repo.
+      fetch(B + '/api/project')
+        .then((r) => r.json())
+        .then((p) => {
+          if (!p || !p.repoDir) return;
+          DEFAULT_REPO = p.repoDir;
+          repoInput.placeholder = p.repoDir;
+          if (!localStorage.getItem(REPO_KEY)) repoInput.value = p.repoDir;
+          document.title = p.title + ' — Agent Cockpit';
+          const h = document.querySelector('h1');
+          if (h) h.innerHTML = '<span class="glyph">⌁</span> ' + esc(p.title).toUpperCase();
+        })
+        .catch(() => {});
 
       const MODEL_HINTS = {
         '': "Default: inherits the cockpit's model (Opus 4.8) — best for hard reasoning, big refactors, and design work.",
@@ -402,7 +426,7 @@
       modelHint.textContent = MODEL_HINTS[modelSel.value] || '';
       permHint.textContent = PERM_HINTS[permSel.value] || '';
 
-      repoInput.addEventListener('input', () => localStorage.setItem('cockpit.lastRepo', repoInput.value.trim()));
+      repoInput.addEventListener('input', () => localStorage.setItem(REPO_KEY, repoInput.value.trim()));
 
       const baseURLInput = document.querySelector('input[name="baseURL"]');
       const baseUrlList = document.getElementById('baseUrlList');
@@ -432,9 +456,9 @@
           baseURL: f.baseURL.value.trim() || undefined,
           permissionPolicy: f.permissionPolicy.value || undefined,
         };
-        const r = await post('/api/sessions', body);
+        const r = await post(B + '/api/sessions', body);
         if (!r.ok) { const err = await r.json().catch(() => ({})); alert('Failed: ' + (err.error || r.status)); return; }
-        localStorage.setItem('cockpit.lastRepo', repo);
+        localStorage.setItem(REPO_KEY, repo);
         localStorage.setItem('cockpit.lastModel', f.model.value);
         localStorage.setItem('cockpit.lastPolicy', f.permissionPolicy.value);
         rememberBaseUrl(f.baseURL.value);
@@ -467,7 +491,7 @@
         updateAcBtn();
         chatHint.textContent = '↺ cleaning up…';
         try {
-          const r = await post('/api/chat/autocorrect', { text }).then((x) => x.json());
+          const r = await post(B + '/api/chat/autocorrect', { text }).then((x) => x.json());
           if (r && typeof r.cleaned === 'string') {
             chatText.value = r.cleaned;
             chatText.setSelectionRange(r.cleaned.length, r.cleaned.length);
@@ -488,7 +512,7 @@
       function doSend() {
         const text = chatText.value.trim();
         if (!text) return;
-        post('/api/chat/message', { text });
+        post(B + '/api/chat/message', { text });
         chatText.value = '';
         dirty = false;
         chatHint.textContent = 'Ctrl+Enter or ↑ sends as typed. ↺ auto-fixes typos first — turns yellow once you’ve typed something new.';
@@ -502,7 +526,7 @@
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doSend(); }
       });
       document.getElementById('chatReset').addEventListener('click', () => {
-        if (confirm('Recycle the dispatcher context? The transcript stays; the model starts fresh.')) post('/api/chat/reset', {});
+        if (confirm('Recycle the dispatcher context? The transcript stays; the model starts fresh.')) post(B + '/api/chat/reset', {});
       });
 
       const spawnedBriefs = new Set(); // brief keys already spawned (survive re-render, block dupes)
@@ -544,7 +568,7 @@
       function spawnCardHtml(goal) {
         const key = hashStr(goal);
         const done = spawnedBriefs.has(key);
-        const repo = localStorage.getItem('cockpit.lastRepo') || DEFAULT_REPO;
+        const repo = localStorage.getItem(REPO_KEY) || DEFAULT_REPO;
         const model = localStorage.getItem('cockpit.lastModel') || '';
         const perm = localStorage.getItem('cockpit.lastPolicy') || 'acceptEdits';
         const dis = done ? ' disabled' : '';
@@ -572,9 +596,9 @@
             const perm = card.querySelector('[data-sc-perm]').value;
             if (!goal || !repo) { alert('goal and repo are required'); return; }
             btn.disabled = true; btn.textContent = 'spawning…';
-            const r = await post('/api/sessions', { goal, repo, model: model || undefined, permissionPolicy: perm || undefined });
+            const r = await post(B + '/api/sessions', { goal, repo, model: model || undefined, permissionPolicy: perm || undefined });
             if (!r.ok) { const e = await r.json().catch(() => ({})); alert('Failed: ' + (e.error || r.status)); btn.disabled = false; btn.textContent = '▸ Spawn session'; return; }
-            localStorage.setItem('cockpit.lastRepo', repo);
+            localStorage.setItem(REPO_KEY, repo);
             localStorage.setItem('cockpit.lastModel', model);
             localStorage.setItem('cockpit.lastPolicy', perm);
             spawnedBriefs.add(card.dataset.key);
@@ -626,7 +650,7 @@
         }
       }
 
-      const chatEv = new EventSource('/api/chat/events');
+      const chatEv = new EventSource(B + '/api/chat/events');
       chatEv.onmessage = (m) => { try { renderChat(JSON.parse(m.data)); } catch {} };
       chatEv.onerror = () => {};
 
@@ -644,7 +668,7 @@
 
       function connectTerm() {
         if (termEv) { termEv.close(); termEv = null; }
-        termEv = new EventSource(`/api/terminal/${termId}/events`);
+        termEv = new EventSource(`${B}/api/terminal/${termId}/events`);
         termEv.onmessage = (m) => {
           try {
             const { chunk } = JSON.parse(m.data);
@@ -657,7 +681,7 @@
         termEv.onerror = () => {};
       }
       function initShell() {
-        if (termShell.value !== 'cmd' && !termInited.has(termId)) post(`/api/terminal/${termId}/reset`, { shell: termShell.value });
+        if (termShell.value !== 'cmd' && !termInited.has(termId)) post(`${B}/api/terminal/${termId}/reset`, { shell: termShell.value });
         termInited.add(termId);
       }
       // Open the flyout aimed at a terminal (id 'base' or a session id).
@@ -676,20 +700,20 @@
       }
       document.getElementById('termToggle').addEventListener('click', toggleBaseTerm);
       document.getElementById('termClose').addEventListener('click', closeTerm);
-      document.getElementById('termReset').addEventListener('click', () => { termOut.textContent = ''; post(`/api/terminal/${termId}/reset`, { shell: termShell.value }); });
+      document.getElementById('termReset').addEventListener('click', () => { termOut.textContent = ''; post(`${B}/api/terminal/${termId}/reset`, { shell: termShell.value }); });
       document.getElementById('termClear').addEventListener('click', () => { termOut.textContent = ''; });
       termShell.addEventListener('change', () => {
         localStorage.setItem('cockpit.shell', termShell.value);
         termInited.add(termId);
         termOut.textContent = '';
-        post(`/api/terminal/${termId}/reset`, { shell: termShell.value });
+        post(`${B}/api/terminal/${termId}/reset`, { shell: termShell.value });
       });
       // Command history (up/down recall). termHistIdx === termHist.length means
       // "at the live draft" (past the newest entry).
       let termHist = [], termHistIdx = 0, termDraft = '';
       function termSend() {
         const cmd = termIn.value;
-        post(`/api/terminal/${termId}/input`, { data: cmd }); // the shell echoes it back
+        post(`${B}/api/terminal/${termId}/input`, { data: cmd }); // the shell echoes it back
         if (cmd.trim() && termHist[termHist.length - 1] !== cmd) termHist.push(cmd);
         termHistIdx = termHist.length; // reset to the live draft slot
         termDraft = '';
@@ -775,19 +799,19 @@
             });
           }
           el.querySelector('[data-policy]')?.addEventListener('change', (e) =>
-            post(`/api/sessions/${s.id}/policy`, { policy: e.target.value }));
+            post(`${B}/api/sessions/${s.id}/policy`, { policy: e.target.value }));
           el.querySelector('[data-goal]')?.addEventListener('click', (e) => {
             e.currentTarget.classList.toggle('expanded');
             if (expandedGoals.has(s.id)) expandedGoals.delete(s.id); else expandedGoals.add(s.id);
           });
           el.querySelector('[data-allow]')?.addEventListener('click', () =>
-            post(`/api/sessions/${s.id}/permission`, { permissionId: s.pending.id, allow: true }));
+            post(`${B}/api/sessions/${s.id}/permission`, { permissionId: s.pending.id, allow: true }));
           el.querySelector('[data-deny]')?.addEventListener('click', () =>
-            post(`/api/sessions/${s.id}/permission`, { permissionId: s.pending.id, allow: false, message: 'Denied by operator.' }));
+            post(`${B}/api/sessions/${s.id}/permission`, { permissionId: s.pending.id, allow: false, message: 'Denied by operator.' }));
           el.querySelector('[data-interrupt]')?.addEventListener('click', () =>
-            post(`/api/sessions/${s.id}/interrupt`, {}));
+            post(`${B}/api/sessions/${s.id}/interrupt`, {}));
           el.querySelector('[data-vscode]')?.addEventListener('click', () =>
-            post(`/api/sessions/${s.id}/open-vscode`, {}));
+            post(`${B}/api/sessions/${s.id}/open-vscode`, {}));
           el.querySelector('[data-term]')?.addEventListener('click', () =>
             openTermFor(s.id, esc(s.branch)));
           el.querySelectorAll('[data-manifest-run]').forEach((btn) =>
@@ -795,15 +819,15 @@
               const cmd = s.manifest && s.manifest[btn.dataset.manifestRun]; // key = the repo's own label
               if (!cmd) return;
               openTermFor(s.id, esc(s.branch));
-              setTimeout(() => post(`/api/terminal/${s.id}/input`, { data: cmd }), 500); // let the shell spawn first
+              setTimeout(() => post(`${B}/api/terminal/${s.id}/input`, { data: cmd }), 500); // let the shell spawn first
             }));
           el.querySelector('[data-remove]')?.addEventListener('click', () =>
-            fetch(`/api/sessions/${s.id}`, { method: 'DELETE' }));
+            fetch(`${B}/api/sessions/${s.id}`, { method: 'DELETE' }));
           el.querySelector('[data-msg]')?.addEventListener('input', (e) => draftMsgs.set(s.id, e.target.value));
           const sendMsg = () => {
             const inp = el.querySelector('[data-msg]');
             if (inp && inp.value.trim()) {
-              post(`/api/sessions/${s.id}/message`, { text: inp.value });
+              post(`${B}/api/sessions/${s.id}/message`, { text: inp.value });
               inp.value = '';
               draftMsgs.delete(s.id);
             }
@@ -813,20 +837,20 @@
             if (e.key === 'Enter') sendMsg();
           });
           el.querySelector('[data-refresh-merge]')?.addEventListener('click', () =>
-            post(`/api/sessions/${s.id}/refresh-merge`, {}));
+            post(`${B}/api/sessions/${s.id}/refresh-merge`, {}));
           el.querySelector('[data-merge]')?.addEventListener('click', async (e) => {
             const btn = e.target; btn.disabled = true; btn.textContent = 'merging…';
-            const r = await post(`/api/sessions/${s.id}/merge`, {}).then((x) => x.json()).catch(() => null);
+            const r = await post(`${B}/api/sessions/${s.id}/merge`, {}).then((x) => x.json()).catch(() => null);
             if (r && r.result && r.result.status === 'refused') alert('Merge refused: ' + r.result.reason);
             else if (r && r.result && r.result.status === 'error') alert('Merge error: ' + r.result.reason);
           });
           el.querySelector('[data-abort-merge]')?.addEventListener('click', () =>
-            post(`/api/sessions/${s.id}/abort-merge`, {}));
+            post(`${B}/api/sessions/${s.id}/abort-merge`, {}));
           el.querySelector('[data-open-integration]')?.addEventListener('click', () =>
-            post(`/api/sessions/${s.id}/open-integration`, {}));
+            post(`${B}/api/sessions/${s.id}/open-integration`, {}));
           el.querySelector('[data-promote]')?.addEventListener('click', async (e) => {
             const btn = e.target; btn.disabled = true; btn.textContent = 'promoting…';
-            const r = await post(`/api/sessions/${s.id}/promote`, {}).then((x) => x.json()).catch(() => null);
+            const r = await post(`${B}/api/sessions/${s.id}/promote`, {}).then((x) => x.json()).catch(() => null);
             if (r && r.result && r.result.status !== 'merged') alert('Promote failed: ' + (r.result.reason || r.result.status));
           });
         }
@@ -898,7 +922,7 @@
             ${manifestButtons(s)}
             <button class="ghost" data-term title="Open a terminal in this session's worktree">▸_ Term</button>
             ${s.finishedAt
-              ? `<a class="btn ${s.error ? 'deny' : 'ok'}" href="/api/sessions/${s.id}/results" target="_blank" rel="noopener" title="${s.error ? 'Finished with error: ' + esc(s.error) : 'Finished successfully'} — open results (stats, final result, diff)">📄 Results</a>`
+              ? `<a class="btn ${s.error ? 'deny' : 'ok'}" href="${B}/api/sessions/${s.id}/results" target="_blank" rel="noopener" title="${s.error ? 'Finished with error: ' + esc(s.error) : 'Finished successfully'} — open results (stats, final result, diff)">📄 Results</a>`
               : `<button class="ghost" disabled title="Enabled when the agent finishes a turn">📄 Results</button>`}
             <button class="ghost" data-vscode title="Open this worktree in a new VS Code window">⧉ VS Code</button>
             <button class="ghost" data-interrupt>Interrupt</button>
@@ -955,14 +979,18 @@
         </div>`;
       }
 
-      document.getElementById('refreshMerge').addEventListener('click', () => post('/api/refresh-merge', {}));
+      document.getElementById('refreshMerge').addEventListener('click', () => post(B + '/api/refresh-merge', {}));
       document.getElementById('shutdown').addEventListener('click', async () => {
         if (!confirm('Tear down all cockpit worktrees (branches are kept) and stop the server?')) return;
         await post('/api/shutdown', {}).catch(() => {});
         document.body.innerHTML = '<p style="padding:40px;color:#57606a">Cockpit shut down. Worktrees removed; branches kept.</p>';
       });
 
-      const ev = new EventSource('/api/events');
+      // Scoped links, and controls the shell owns when this page is a tab in it.
+      document.getElementById('historyBtn').href = B + '/history';
+      if (B) document.getElementById('shutdown').style.display = 'none';
+
+      const ev = new EventSource(B + '/api/events');
       ev.onmessage = (m) => render(JSON.parse(m.data));
       ev.onerror = () => {};
 
