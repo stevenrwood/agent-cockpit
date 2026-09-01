@@ -73,13 +73,21 @@ function Open-Cockpit {
   Start-Process $edge "--app=$url"
 }
 
-# How many sessions are live right now? A restart kills the server process, so
-# we refuse to do that out from under running work.
+# How many sessions are live right now, ACROSS EVERY PROJECT? A restart kills the
+# server process, so we refuse to do that out from under running work. /api/state
+# alone would only see the default project's tab - every other tab's sessions would
+# be invisible to this guard and get killed silently.
 function Get-ActiveSessionCount {
   try {
-    $r = Invoke-RestMethod -Uri "$url/api/state" -TimeoutSec 2 -ErrorAction Stop
-    return @($r).Count
-  } catch { return 0 }  # server down / unreachable = nothing to protect
+    $projects = Invoke-RestMethod -Uri "$url/api/projects" -TimeoutSec 2 -ErrorAction Stop
+    return (@($projects) | Measure-Object -Property sessions -Sum).Sum
+  } catch {
+    # Pre-tabs server (no /api/projects) or unreachable: fall back to the flat list.
+    try {
+      $r = Invoke-RestMethod -Uri "$url/api/state" -TimeoutSec 2 -ErrorAction Stop
+      return @($r).Count
+    } catch { return 0 }  # server down / unreachable = nothing to protect
+  }
 }
 
 function Restart-Cockpit {

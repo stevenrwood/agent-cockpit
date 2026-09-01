@@ -6,7 +6,7 @@ import { autocorrect } from './autocorrect.js';
 import { renderHelp } from './helpPage.js';
 import { listHistory, readHistoryHtml, type HistoryEntry } from './history.js';
 import { renderHistoryList } from './historyView.js';
-import { listProjects } from './projects.js';
+import { listProjects, samePath } from './projects.js';
 import { normalizeShell } from './terminal.js';
 import {
   defaultWorkspace,
@@ -93,7 +93,9 @@ async function handleProjectRoute(
     const mine = (e: HistoryEntry) =>
       e.project === ws.project.id ||
       // Pre-tabs records carry no project — file them by the repo they ran in.
-      (!e.project && e.repo?.toLowerCase().replace(/[\\/]+$/, '') === ws.project.repoDir.toLowerCase());
+      // Via samePath, since those were written with whatever separators and case
+      // the operator typed ('C:/github/ioSender' and 'c:\github\ioSender' both occur).
+      (!e.project && samePath(e.repo, ws.project.repoDir));
     sendHtml(res, renderHistoryList(listHistory(mine), ws.project.title));
     return true;
   }
