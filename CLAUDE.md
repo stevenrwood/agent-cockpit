@@ -35,6 +35,20 @@ tooling does: `$GITHUB`, else the folder the hub sits in). The hub is READ ONLY 
 never write to it. `COCKPIT_HUB` overrides its location; with no hub at all the cockpit falls
 back to a single project over `COCKPIT_REPO`, so it still runs standalone.
 
+**Adding a project** (`＋ Add project…` in the picker → `POST /api/projects` → `src/newProject.ts`)
+does only what the onboarding playbook does NOT: `gh repo view`/`gh repo create` under
+`stevenrwood`, clone to `%GITHUB%/<name>` (through `gh` — no git credential helper is configured
+here, so a private repo over https would prompt and hang; every child also gets
+`GIT_TERMINAL_PROMPT=0`) or `git pull --ff-only`, and an initial commit for a brand-new empty repo
+because **a session is a worktree cut from HEAD and an unborn HEAD can host none**. It then
+registers a `pending` project (in memory — a stand-in for the hub manifest the onboarding session
+is about to write) and spawns ONE session briefed to follow
+`claude-hub/playbooks/onboard_a_project.md` end to end. **Do not reimplement steps of that playbook
+here** — it is 347 lines that move with the hub, and a copy in TypeScript would drift silently. The
+brief tells that session to work in the REAL checkout, not its worktree: `install-turn-hooks` writes
+a gitignored `settings.local.json` that only matters where sessions actually start, and the manifest
+belongs to claude-hub.
+
 `src/workspace.ts` holds one `ProjectWorkspace` per open project — its `SessionManager`,
 its `Dispatcher` (bound to that project's repo), its `TerminalManager` — created lazily on
 first request. Nothing in the server is a singleton any more except the project list itself.
@@ -191,8 +205,10 @@ Native non-Anthropic agents (a real GPT/Gemini agent, or CLI agents like aider) 
   talks to this; nothing in the shell is Claude-specific.
 - `src/drivers/claudeAgent.ts` — the Claude Agent SDK driver: streaming input queue (kept open so
   `canUseTool` can fire), permission routing, telemetry, context meter, transcript accumulation.
-- `src/projects.ts` — reads the claude-hub project registry (title/description/repoDir) and
-  resolves the default project. Read-only w.r.t. the hub.
+- `src/projects.ts` — reads the claude-hub project registry (title/description/repoDir), resolves
+  the default project, and holds the in-memory `pending` projects. Read-only w.r.t. the hub.
+- `src/newProject.ts` — `＋ Add project…`: GitHub repo create/lookup, clone-or-pull, the initial
+  commit for an empty repo, and the onboarding session's brief.
 - `src/workspace.ts` — one `ProjectWorkspace` per open project (its SessionManager + Dispatcher +
   TerminalManager), the lazy registry of them, boot-time `restoreAll()` (including the pre-tabs
   state migration) and `teardownAll()`.

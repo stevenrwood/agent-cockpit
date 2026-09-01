@@ -71,6 +71,33 @@ strip when one of its sessions is waiting on you.
 
 ## Projects and tabs
 
+### Adding one
+
+**＋ Project → ＋ Add project…** stands up a project from just a name (the folder, the GitHub repo
+and the hub project are all that one name; title, one-line description and visibility are optional —
+for a repo that already exists on GitHub, the description is taken from the repo itself). The
+cockpit then:
+
+1. `gh repo view stevenrwood/<name>`, and `gh repo create` it if it isn't there (private by default).
+2. Clones it to `%GITHUB%/<name>` — via `gh`, so a private repo needs no credential helper — or
+   `git pull --ff-only` if it's already cloned. A directory that exists but isn't a git clone is
+   refused rather than written into.
+3. Seeds a brand-new empty repo with `.gitattributes` + `README.md` and an initial commit: every
+   session is a worktree cut from HEAD, so an unborn HEAD means no session could ever start.
+4. Opens the tab and spawns **one session** whose brief is to follow
+   `claude-hub/playbooks/onboard_a_project.md` end to end — hub manifest, turn hooks, memory link,
+   workspace file, a real `turn-config.json`, the verifications and the commits in both repos.
+
+The cockpit does not reimplement any of that playbook, so it can't drift from it; the session works
+in the real checkout (not its worktree), because that's where the hooks and the manifest have to
+land, and it pushes neither repo. The project shows up in the picker immediately — as a *pending*
+project — and becomes an ordinary hub project the moment the session writes the manifest.
+
+Requires `gh` on `PATH` and authenticated (`COCKPIT_GH` / `COCKPIT_GH_OWNER` override the binary and
+the account).
+
+### Opening one
+
 A project is one entry in the claude-hub registry: the cockpit reads
 `<hub>/projects/<Name>/conversations/sessions.json` and takes `config.title`,
 `config.description` and `config.repoDir` (`${GITHUB}` expanded the same way the hub's own
@@ -169,6 +196,7 @@ exercise.
 |---|---|---|---|
 | GET | `/` | — | The tabbed shell |
 | GET | `/api/projects` | — | Projects available to open, each with `{repoDir, open, sessions}` |
+| POST | `/api/projects` | `{name, title?, description?, visibility?, onboard?}` | Create/clone the repo, register the project, spawn its onboarding session → `{ok, project, steps, session}` |
 | GET | `/p/:project/` | — | One project's cockpit UI |
 | GET | `/p/:project/api/project` | — | What that tab is bound to |
 | GET | `/p/:project/history` | — | That project's slice of the session archive |
