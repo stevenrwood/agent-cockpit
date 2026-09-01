@@ -1,0 +1,61 @@
+{
+  "_comment": [
+    "This project's inputs to the shared turn-loop hooks in claude-hub/hooks/.",
+    "The mechanism lives in the hub; every string specific to agent-cockpit lives here.",
+    "Layered over hub defaults.json - `denies` merge by name and then FIELD BY FIELD, so the hub's",
+    "'push' rule applies here unchanged and is deliberately not restated.",
+    "Canonical doc: c:\\github\\claude-hub\\playbooks\\turn_workflow_loop.md."
+  ],
+
+  "project": "agent-cockpit",
+
+  "source": {
+    "_extensions": "TypeScript backend (src/), the single-file vanilla-JS UI (public/index.html), and cockpit.ps1. Markdown is not source: README/CLAUDE.md/docs are documents. package.json/tsconfig.json are config - editing them alone does not need a launch.",
+    "extensions": ["ts", "html", "ps1"],
+    "_ignore": "Checked, and empty on purpose. No .github/workflows exists; the repo ships no commit-making script of its own; worker sessions commit into OTHER repos' worktrees (under the gitignored worktrees/), never into this tree; and the hub capture commits into claude-hub, not here. Add an entry when a writer appears whose paths intersect the list above, not before.",
+    "ignore": []
+  },
+
+  "verify": {
+    "_note": "There is no build - tsx runs the .ts directly. A clean `tsc --noEmit` is NOT evidence (CLAUDE.md 'Self-verify a change'): the failures that matter (a top-level JS error killing the card UI, a permission that never flashes, a reattach that resets stats) only show once the server is running the new code. So the gate wants the cockpit (re)started, then driven via curl against /api/ or the browser. A bare curl does not count - it would pass against the OLD server. `cockpit.ps1 stop`/`open` do not count either.",
+    "pattern": "cockpit\\.ps1(?!\\s+(stop|open)\\b)|npm\\s+(run\\s+)?(start|dev)\\b|tsx\\s+(watch\\s+)?src[/\\\\]server\\.ts",
+    "command": ".\\cockpit.ps1 restart     # refuses while sessions are live; then drive it (curl /api/... or the window) per CLAUDE.md 'Self-verify a change'",
+    "label": "restart the cockpit on the new code, then drive it"
+  },
+
+  "denies": [
+    {
+      "name": "kill-server",
+      "enabled": true,
+      "match": "\\btaskkill\\b|\\bStop-Process\\b|cockpit\\.ps1\\s+stop\\b",
+      "allowWhenPromptMatches": "\\b(kill|stop|restart|shut ?down|tear ?down|teardown)\\b",
+      "message": "BLOCKED: killing the cockpit server was not requested in this turn's prompt.\n\nOn 2026-07-09 a blind taskkill of node.exe took down the user's two LIVE feature sessions mid-run (worktrees and branches survive, the in-flight turns did not). The rule: never kill the server on your own initiative. Use .\\cockpit.ps1 restart - it curls /api/state first and refuses while any session is live. Front-end (public/) changes need no restart at all: the server re-reads index.html per request, just Ctrl+F5.\n\nIf you believe the process must die, ask."
+    }
+  ],
+
+  "checklist": [
+    "== TURN LOOP (c:\\github\\claude-hub\\playbooks\\turn_workflow_loop.md - canonical, follow all of it) ==",
+    "1. PLAN FIRST. Before the first Edit/Write, state in your visible response what you understood and",
+    "   how you intend to do it. A plain question (\"can we...\", \"what if...\") is a DISCUSSION - answer it,",
+    "   do not implement. Record it:",
+    "   c:\\github\\claude-hub\\tools\\turn.ps1 plan \"<restated ask + approach>\"",
+    "2. IMPLEMENT. One AskUserQuestion call at a time. On a rename, grep the old identifier repo-wide",
+    "   BEFORE the first run - tsx strips types without checking them, so a stale name still starts.",
+    "3. RECYCLE RULE: public/ edit -> Ctrl+F5 only (index.html is re-read per request). src/*.ts edit ->",
+    "   .\\cockpit.ps1 restart (no hot reload). It refuses while sessions are live - never taskkill around it.",
+    "4. COMMIT AS YOU GO - each piece the moment it is verified. Never save commits up.",
+    "5. VERIFY, and for this repo that means RUNNING it: restart on the new code, then drive it via",
+    "   curl against /api/ (spawn -> awaiting-input -> allow -> done) or the window. A front-end change",
+    "   must be EXECUTED, not parse-checked: a top-level ReferenceError once silently killed the whole",
+    "   card UI for two commits while `new Function(script)` said it was fine.",
+    "6. HAND OFF - say plainly what to test. The turn ends here.",
+    "",
+    "THIS REPO'S SHAPE (CLAUDE.md is canonical):",
+    "- Repo paths handed to the cockpit are OS-native (C:/github/x), never MSYS (/c/github/x).",
+    "- Verification git ops use `git -C <path>` - never cd into a worktree.",
+    "- Merges never touch the base checkout: they land on cockpit/int/<base> in its own worktree.",
+    "- worktrees/_state.<PORT>.json is per-port on purpose; a test instance on another port must not",
+    "  adopt the default instance's sessions.",
+    "- No auth, by design (tried, removed at the user's request) - do not re-add unasked."
+  ]
+}

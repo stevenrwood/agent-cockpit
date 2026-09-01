@@ -1,0 +1,50 @@
+{
+  "_comment": [
+    "agent-cockpit's OWN gate cases. The hub's test-gates.ps1 proves the mechanism against a synthetic",
+    "fixture and knows nothing about this project; these prove THIS project's rules. Run them with",
+    "  pwsh -File c:\\github\\claude-hub\\hooks\\test-gates.ps1 -ProjectRoot c:\\github\\agent-cockpit",
+    "",
+    "The kill-server cases exist because on 2026-07-09 a blind taskkill of node.exe, done to pick up a",
+    "backend edit, took down two live feature sessions mid-run. cockpit.ps1 restart checks /api/state",
+    "and refuses while sessions are live; the raw kills bypass that guard, so they are denied unless",
+    "the prompt asked for one."
+  ],
+  "cases": [
+    {
+      "name": "blind taskkill of the server is blocked",
+      "prompt": "fix the context meter colour thresholds",
+      "command": "taskkill /F /IM node.exe",
+      "expect": "DENY"
+    },
+    {
+      "name": "Stop-Process on node is the same rule",
+      "prompt": "fix the context meter colour thresholds",
+      "command": "Get-Process node | Stop-Process -Force",
+      "expect": "DENY"
+    },
+    {
+      "name": "cockpit.ps1 stop bypasses the live-session guard and is blocked too",
+      "prompt": "fix the context meter colour thresholds",
+      "command": ".\\cockpit.ps1 stop",
+      "expect": "DENY"
+    },
+    {
+      "name": "a kill the prompt asked for is allowed",
+      "prompt": "kill the cockpit server and start it fresh",
+      "command": "taskkill /F /IM node.exe",
+      "expect": "allow"
+    },
+    {
+      "name": "the guarded restart is never touched",
+      "prompt": "fix the context meter colour thresholds",
+      "command": ".\\cockpit.ps1 restart",
+      "expect": "allow"
+    },
+    {
+      "name": "npm start is never touched",
+      "prompt": "fix the context meter colour thresholds",
+      "command": "npm start",
+      "expect": "allow"
+    }
+  ]
+}
