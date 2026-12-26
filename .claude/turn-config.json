@@ -18,7 +18,7 @@
 
   "verify": {
     "_note": "There is no build - tsx runs the .ts directly. A clean `tsc --noEmit` is NOT evidence (CLAUDE.md 'Self-verify a change'): the failures that matter (a top-level JS error killing the card UI, a permission that never flashes, a reattach that resets stats) only show once the server is running the new code. So the gate wants the cockpit (re)started, then driven via curl against /api/ or the browser. A bare curl does not count - it would pass against the OLD server. `cockpit.ps1 stop`/`open` do not count either.",
-    "pattern": "cockpit\\.ps1(?!\\s+(stop|open)\\b)|npm\\s+(run\\s+)?(start|dev)\\b|tsx\\s+(watch\\s+)?src[/\\\\]server\\.ts",
+    "pattern": "(?:cockpit\\.ps1|\\brun\\s+cockpit(?!\\.))(?!\\s+(stop|open)\\b)|npm\\s+(run\\s+)?(start|dev)\\b|tsx\\s+(watch\\s+)?src[/\\\\]server\\.ts",
     "command": ".\\cockpit.ps1 restart     # refuses while sessions are live; then drive it (curl /api/... or the window) per CLAUDE.md 'Self-verify a change'",
     "label": "restart the cockpit on the new code, then drive it"
   },

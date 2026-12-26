@@ -45,6 +45,56 @@
       "prompt": "fix the context meter colour thresholds",
       "command": "npm start",
       "expect": "allow"
+    },
+    {
+      "name": "cockpit.ps1 restart counts as verification",
+      "command": ".\\cockpit.ps1 restart",
+      "expect": "verify"
+    },
+    {
+      "name": "bare tools/run form counts too (run cockpit)",
+      "command": "run cockpit",
+      "expect": "verify"
+    },
+    {
+      "name": "run cockpit restart counts",
+      "command": "run cockpit restart",
+      "expect": "verify"
+    },
+    {
+      "name": "npm run start counts",
+      "command": "npm run start",
+      "expect": "verify"
+    },
+    {
+      "name": "tsx watch src/server.ts counts",
+      "command": "tsx watch src/server.ts",
+      "expect": "verify"
+    },
+    {
+      "name": "cockpit.ps1 stop is not verification",
+      "command": ".\\cockpit.ps1 stop",
+      "expect": "no-verify"
+    },
+    {
+      "name": "run cockpit open is not verification",
+      "command": "run cockpit open",
+      "expect": "no-verify"
+    },
+    {
+      "name": "run cockpit.ps1 open slips neither branch",
+      "command": "run cockpit.ps1 open",
+      "expect": "no-verify"
+    },
+    {
+      "name": "npm test is not verification",
+      "command": "npm test",
+      "expect": "no-verify"
+    },
+    {
+      "name": "a commit message quoting cockpit.ps1 is not verification",
+      "command": "git commit -m \"describe cockpit.ps1 restart behavior\"",
+      "expect": "no-verify"
     }
   ]
 }
